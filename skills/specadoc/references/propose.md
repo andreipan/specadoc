@@ -14,17 +14,18 @@ Load this reference only for `specadoc propose`.
 4. Run `validate_change.py <slug> --phase spec` and clear violations. Record
    one risk in the spec, design and plan headers. Never stop for model
    approval: Specadoc fixes no model level.
-5. Complete a small ordered set of independently verifiable tasks (usually
-    three to eight) and the requirement-to-check matrix in `plan.md`.
+5. In `plan.md`, define tasks (usually three to eight) and a requirement-to-check
+    matrix. Each task delivers a verifiable outcome across layers. In `Depends on`,
+    name only tasks whose results it needs.
     A task with low decision risk (left to the implementer, not task risk),
     known Files and exact Verification gets `Owner: worker` (`--phase plan`
     requires `low`); else the controller keeps it with a `Controller
     justification`. Merge adjacent mechanical steps with shared files/checks.
     Keep `plan.md` to decisions, tasks, one-line evidence and current state
-    (warning above 48 KiB). Reuse exact verifier commands, project configs,
-    baseline failures and DB/live permission limits in each task's `Test
-    context`. Before the preview, close what would stop a worker (BLOCKED or
-    NEEDS_CONTEXT):
+    (warning above 48 KiB). In `Test first`, name the behavior under test.
+    In `Test context`, give the nearest verified test or entry point, setup and
+    limits. Put exact commands in `Verification` and their read-only
+    dependencies in `Verification inputs`. Resolve worker blockers before preview:
     - check each requirement against its acceptance scenarios and the
       contracts it touches; record every conflict and its choice in
       `Decisions`;

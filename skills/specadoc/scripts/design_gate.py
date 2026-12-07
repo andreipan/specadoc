@@ -16,7 +16,7 @@ import json
 import re
 from pathlib import Path
 
-from validate_change import PENDING, Document, Violation, files_patterns
+from validate_change import PENDING, Document, Violation, files_patterns, ids_in
 
 INVENTORY = "Class inventory"
 DESIGN_REVIEW = "Design review"
@@ -564,7 +564,9 @@ def previous_round(change: Path, plan: Document) -> tuple[list[str], list[str]] 
     """(findings, diff of the design files since) of the recorded design round, or None before the first."""
     import difflib
     reviewed = change / "runs" / REVIEWED
-    if DESIGN_REVIEW not in plan.sections or not reviewed.is_dir():
+    if DESIGN_REVIEW not in plan.sections or not all(
+        (reviewed / name).is_file() for name in ("spec.md", "plan.md")
+    ):
         return None
     if review_fields(plan).get("Result", "").upper() not in ("PASS", "FAIL"):
         return None
@@ -590,14 +592,6 @@ def write_brief(change: Path, full: bool = False, authorization: str | None = No
     def section(document: Document, name: str) -> list[str]:
         return [line for _, line in document.body(name)] if name in document.sections else ["(absent)"]
 
-    body: list[str] = []
-    for title, document, name in (("Requirements", spec, "Requirements"), ("Constraints", spec, "Constraints"),
-                                  ("Confirmed decisions", plan, "Confirmed decisions"),
-                                  ("Technical approach", plan, "Technical approach"),
-                                  ("Files and interfaces", plan, "Files and interfaces"),
-                                  ("Requirement-to-check matrix", plan, "Requirement-to-check matrix"),
-                                  ("Class inventory", plan, INVENTORY)):
-        body += [f"## {title}", "", *section(document, name), ""]
     previous = None if full else previous_round(change, plan)
     scope: list[str] = []
     prior: list[str] = []
@@ -618,6 +612,8 @@ def write_brief(change: Path, full: bool = False, authorization: str | None = No
                  # so every round was a whole review again (8, 11 and 7 rounds).
                  "- Then ask the questions below of the lines under `Changes since the reviewed design` and the "
                  "inventory rows they touch, not of the whole design again.",
+                 "- Read only the cited sections and adjacent evidence needed to judge those changes and open items. "
+                 "If the contract changed beyond that scope, tell the controller that a whole review is needed.",
                  "- Set `origin` on every finding: `previous` when it keeps an item above open, `change` for a "
                  "defect in the changed lines, `new` for anything else. Outside the changes report only a BLOCKER "
                  "(origin `new`, its summary citing the file:line that proves it); an IMPORTANT or MINOR there "
@@ -626,6 +622,24 @@ def write_brief(change: Path, full: bool = False, authorization: str | None = No
                 else "- None: the design changed after a PASS.")
         prior = ["## Previous findings", "", *(findings or [none]), "",
                 "## Changes since the reviewed design", "", "````diff", *(changes or ["(no change)"]), "````", ""]
+        cited = set(ids_in("\n".join(findings + changes), "R"))
+        requirements = [identifier for identifier, _, _ in spec.blocks("Requirements", "R") if identifier in cited]
+        cited_requirements = f" (including {', '.join(requirements)})" if requirements else ""
+        body = [
+            "## Sources for the affected design", "",
+            f"- `{change / 'spec.md'}`: affected Requirements{cited_requirements} and their Constraints.",
+            f"- `{change / 'plan.md'}`: relevant rows of the requirement-to-check matrix and Class inventory; "
+            "read Confirmed decisions, Global constraints, Technical approach, Files and interfaces or task details "
+            "only where they bear on an item or changed line.",
+        ]
+        if (change / "design.md").is_file():
+            body.append(f"- `{change / 'design.md'}`: sections cited by the findings or changed hunks.")
+    else:
+        body = []
+        for document, name in ((spec, "Requirements"), (spec, "Constraints"), (plan, "Confirmed decisions"),
+                               (plan, "Technical approach"), (plan, "Files and interfaces"),
+                               (plan, "Requirement-to-check matrix"), (plan, INVENTORY)):
+            body += [f"## {name}", "", *section(document, name), ""]
     number = round_state(change)["recorded"] + 1
     ship = ([f"- This is design round {number}: only must-not-ship findings (class other than `other`) hold the "
              "design now. A BLOCKER or IMPORTANT of class `other` becomes an apply obligation and does not fail "

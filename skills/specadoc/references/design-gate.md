@@ -2,20 +2,18 @@
 
 Load when a plan adds new non-test files, before plan approval.
 
-1. In `## Class inventory`, list every new non-test file the change adds: one
-   backticked path or glob per row, its layer, the requirement or boundary it
-   serves, and its kind (`port`, `concrete`, or `file` for config, migrations
-   and route files). Tests and prose need no row. A port needs a real boundary
-   or a second implementation; "the neighbouring feature has one" is not a
-   reason. The propose scout returns each row's folder and naming rule with
-   file:line.
+1. In `## Class inventory`, give each new non-test, non-prose file a row:
+   backticked path or glob, layer, requirement or boundary, and kind (`port`,
+   `concrete`, or `file` for config, migrations and routes). A port needs a
+   real boundary or second implementation. The propose scout cites each row's
+   folder and naming rule with file:line.
 2. `specadoc_step.py design-brief <slug>` validates the plan and writes
-   `runs/design-brief.md` from the requirements, decisions, approach, files
-   and inventory. Run the strongest available `reviewer` binding on it,
-   read-only and independent of the controller that wrote the plan; a fresh
-   agent per round. After a recorded round it is a re-review of that round's
-   findings and the diff since (`--full`: whole review); a `new` IMPORTANT or
-   MINOR outside the changes is a note.
+   `runs/design-brief.md`. Use the strongest available `reviewer` binding:
+   independent, read-only and fresh each round. After the first review, the brief
+   contains findings, design diff and pointers; read only relevant sections.
+   A `new` IMPORTANT or MINOR outside the delta is a note. Use `--full` if the
+   contract expands the scope beyond the delta. Without a previous snapshot the
+   brief is also full.
 3. `specadoc_step.py design-review <slug> --from-agent <id>` (or `--result-file`)
    records the verdict in `## Design review`, bound to the inventory hash.
    A FAIL lists each blocking finding's items (`F1.2`): close them all in one

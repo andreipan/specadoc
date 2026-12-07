@@ -89,7 +89,7 @@ on the Class inventory before plan approval.
 
 ## Tasks
 
-### T1 — <Independently testable outcome>
+### T1 — <Independently testable behavior this task delivers>
 
 - [ ] Complete
 - **Requirements:** R1
@@ -107,7 +107,7 @@ on the Class inventory before plan approval.
 - **Files:** <backticked paths, directories, or globs; symbols in parentheses after a path>
 - **Derived files:** None; optional — backticked generated or wiring paths the task may also
   touch (barrel exports, lockfiles of other ecosystems). Changes there are listed, not violations.
-- **Test first:** <specific behavioral test>
+- **Test first:** <behavior this task delivers and how the test observes it>
 - **Expected RED:** <why it initially fails>
 - **TDD exception:** None; optional — an approved mechanical/documentation exception and its
   deterministic check. Keep None for behavior-changing work.
@@ -116,8 +116,8 @@ on the Class inventory before plan approval.
 - **Verification inputs:** None; optional — backticked read-only configs, test helpers,
   runtime/tool paths and dependency manifests used by Verification. Include ignored
   configs explicitly; this field grants no write permission.
-- **Test context:** <optional, mainly for worker tasks: verified test exemplar, bootstrap/login helper,
-  test-only environment and one runbook section; delete when not needed>
+- **Test context:** <optional: nearest verified test or entry point; required setup, baseline failures,
+  test-only environment or permission limits; delete when not needed>
 - **Surface:** <code|ui|mixed>
 - **Delivery verification:** <For ui/mixed: final build, typecheck, and Browser URL/state check; for code: N/A>
 - **Done when:** <objective condition>

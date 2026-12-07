@@ -119,9 +119,26 @@ def build_brief(change: Path, task_id: str) -> str:
     lines = [
         f"# Brief: {task_id} of `{change.name}`",
         "",
+        "## Task",
+        "",
+        *task,
+        "",
+        *reopen_lines(change, task_id),
+    ]
+    context = []
+    for dependency in ids_in(fields.get("Depends on", ""), "T"):
+        block = _block(plan, "Tasks", "T", dependency)
+        position = next(start for found, start, _ in plan.blocks("Tasks", "T") if found == dependency)
+        result = optional(task_fields(plan, position, position + len(block)).get("Accepted result"))
+        context.append(f"- {dependency}: {result or 'accepted result not recorded; ask the controller for its current interfaces.'}")
+    if not fields.get("Decisions"):
+        context.extend(line for _, line in plan.body("Confirmed decisions") if task_id in ids_in(line, "T"))
+    if context:
+        lines += ["## Accepted dependency context", "", *context, ""]
+    lines += [
         "## Contract",
         "",
-        "- Work only on the task below. Change only paths named in its **Files:** field, plus its **Derived files:** and the lockfile of a manifest in Files.",
+        "- Work only on this task. Change only paths named in its **Files:** field, plus its **Derived files:** and the lockfile of a manifest in Files.",
         f"- Do not edit `spec.md`, `plan.md`, baseline or other briefs/reports. Only your report and `{runs}/{task_id}-*.log` diagnostics may change under the artifact root.",
         "- Do not commit, push, stash, reset, or switch branches. Do not start other agents.",
         "- Follow the repository agent instructions (for example AGENTS.md or CLAUDE.md) that apply to the files you touch.",
@@ -141,9 +158,12 @@ def build_brief(change: Path, task_id: str) -> str:
         "`git diff --stat` matches the state before the break.",
         f"- Finish with `python3 {Path(__file__).with_name('specadoc_step.py').resolve()} report {change.name} {task_id} --status DONE --summary '<delivered behavior and interfaces>' --red '<observed failing test>' --green '<observed passing checks>'` (pass `--root <root>` before `report` for a custom artifact root). Status is DONE, DONE_WITH_CONCERNS (add `--concern '<text>'` per concern), NEEDS_CONTEXT, or BLOCKED; `--body-file <path>` appends longer notes. It records your actual changed paths, writes `{runs / f'{task_id}-report.md'}` with the validated JSON, and prints that JSON: return it unchanged as your result. Never write the result JSON by hand.",
         f"- Only without a shell: write the report yourself and return JSON matching `{SCHEMA.resolve()}`, embedded as the report's last fenced block.",
-        "- Run focused task checks; the controller owns the final integration suite. Save a failure once, then inspect that log instead of rerunning it for a different output view.",
+        "- Run focused task checks; the controller owns the final integration suite. Keep verbose output in a permitted "
+        "task log and check the exit code. For a pass, record the command, result and evidence path without reading the "
+        "log body. For a failure, read the diagnostic excerpt and keep the path; reuse the saved log for another view.",
         "- Order: finish RED, implement to GREEN, then run the formatter/style fixer once over all your changed files, then the Verification commands. Do not alternate fixer and tests file by file.",
-        "- Use the exact Verification commands and project configuration in Test context. Verification inputs are read-only dependencies, not additional write scope. Report missing context instead of guessing a default formatter or broad test suite.",
+        "- Start with the test exemplar and setup named in Test context. Use the exact Verification commands. "
+        "Verification inputs are read-only. Report missing context instead of guessing a formatter or broad test suite.",
         "- Stop at NEEDS_CONTEXT before required wiring, exports or dependent tests outside Files and Derived files; stop at BLOCKED for a new architecture, compatibility or catalog decision, or when requirements conflict. Never weaken, delete or skip a test or assertion to make a check pass (4.11: a worker removed an assertion); a check you cannot satisfy is a BLOCKED report. Show RED without moving, renaming or stubbing production files (4.10: a worker set one aside); a test that fails against the current code is the RED. Check the exit code of every command in a chain. Disclosing a deviation is not approval to make it.",
         # AI Dev Live 2026 (coordinator-mode): deviations kept only for the final report are lost when the
         # worker's own context is compacted.
@@ -160,24 +180,8 @@ def build_brief(change: Path, task_id: str) -> str:
            "on exactly these)."]
           if optional(fields.get("External verification")) else []),
         "",
-        "## Task",
-        "",
-        *task,
-        "",
-        "## Requirements",
-        "",
     ]
-    lines[-2:-2] = reopen_lines(change, task_id)
-    context = []
-    for dependency in ids_in(fields.get("Depends on", ""), "T"):
-        block = _block(plan, "Tasks", "T", dependency)
-        position = next(start for found, start, _ in plan.blocks("Tasks", "T") if found == dependency)
-        result = optional(task_fields(plan, position, position + len(block)).get("Accepted result"))
-        context.append(f"- {dependency}: {result or 'accepted result not recorded; ask the controller for its current interfaces.'}")
-    if not fields.get("Decisions"):
-        context.extend(line for _, line in plan.body("Confirmed decisions") if task_id in ids_in(line, "T"))
-    if context:
-        lines[-2:-2] = ["## Accepted dependency context", "", *context, ""]
+    lines += ["## Requirements", ""]
     if lessons := run_lessons(change):
         lines += ["## Lessons from earlier tasks of this change", "", *lessons, ""]
     for requirement in requirements:

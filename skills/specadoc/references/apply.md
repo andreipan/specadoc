@@ -19,27 +19,26 @@ Load only for `specadoc apply <slug>`.
    keep the first baseline. A controller task uses the same gates without a
    worker. One worker task at a time; serialize overlapping writers. Routed
    projects pass `--controller-runtime` or rely on `roles.controller.runtime`.
-4. The implementer uses RED-GREEN-REFACTOR; a `TDD exception` names the
-   deterministic check for mechanical work. Task checks are focused; the whole
-   suite runs once at step 6.
-   Note a fix later tasks may repeat in `runs/lessons.md`; briefs include it.
+4. Use RED-GREEN-REFACTOR and focused task checks. For mechanical work a
+   `TDD exception` names the deterministic check. Record reusable fixes in
+   `runs/lessons.md` for later briefs.
 5. The implementer ends with `report <slug> T<n> --status … --summary … --red …
    --green …`. Read the report, then `accept <slug> T<n>`: it validates the
    result JSON, runs Verification (reused for unchanged inputs), checks scope
-   and on **ACCEPTED** records Evidence. Concerns give **NEEDS_DECISION**: rerun with `--note '<decision>'`;
-   a concern disclosing a forbidden step is a reopen; a late test with `mutation`
-   evidence is not. A
-   BLOCKED report whose blocker was removed takes `--resolved '<who and
-   how>'`. A task with
-   `External verification:` gives **EXTERNAL-PENDING**: dependents and review may
+   and on **ACCEPTED** records Evidence. For **NEEDS_DECISION**, rerun with
+   `--note '<decision>'`; reopen for a forbidden step, not a late test with
+   `mutation` evidence. For a cleared BLOCKED report use `--resolved '<who and how>'`.
+   With `External verification:` (**EXTERNAL-PENDING**), dependents and review may
    start; record the run with `external-result <slug> T<n> --outcome PASS|FAIL
    --evidence '<run>'` (FAIL returns it to work; correct a recorded result with
    `--supersede '<why>'`, never edit `runs/*.json`).
-6. `scope <slug>` fills Review scope from the `--base` (HEAD) diff; if
-   needed, one worker runs `tidy <slug>`'s brief, then `refresh`. Then the whole suite and
-   gates run once, never a path subset: `finalize <slug> --run` runs
-   `verification.final` of `.specadoc.json`; without it run them yourself and
-   pass `--observed '<run>'` (and Browser state for UI).
+6. `scope <slug>` fills Review scope from the `--base` (HEAD) diff. If needed,
+   one worker runs `tidy <slug>`'s brief, then `refresh`. Then the whole suite and
+   gates run once via `finalize <slug> --run` (`verification.final` in
+   `.specadoc.json`), or run them and pass `--observed '<run>'` (and Browser state
+   for UI). For PASS give the reviewer the Evidence or command, exit and time.
+   For FAIL use the excerpt and log path; read more only for diagnosis
+   or critical evidence.
 7. On a stable diff, `pre-review <slug>` records the round and writes
    `runs/G<n>-head.diff` and `-status.txt` for the brief of one
    independent read-only `reviewer`, a fresh agent. Then run

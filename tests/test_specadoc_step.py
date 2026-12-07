@@ -239,6 +239,7 @@ class SpecadocStepTest(unittest.TestCase):
         fields, output = self.step('accept', 'demo', 'T1', '--verify', expected=1)
         self.assertIn('python3 check_label.py', fields['blocking reason'])
         self.assertIn('AssertionError', output)
+        self.assertIn('runs/T1-verify.log', fields['next'])
         self.project.joinpath('label.py').write_text('def label():\n    return "ready"\n')
         fields, _ = self.step('accept', 'demo', 'T1', '--verify', expected=0)
         self.assertEqual('check-scope; python3 check_label.py; check-scope after verification', fields['checked'])

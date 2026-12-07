@@ -711,7 +711,8 @@ def accept(slug: str, task: str, root: str | None, *, scope_only: bool = False, 
             reason = f"`{command}` exited {result.returncode}"
             if violations:
                 reason += "; also changes outside the task scope"
-            return emit(checked, "FAIL", violations, reason, "fix or re-dispatch with the failure", detail)
+            return emit(checked, "FAIL", violations, reason,
+                        f"fix or re-dispatch with the failure (log: {log})", detail)
     if reuse:
         checked.append("reused verification for unchanged files and commands")
     checked.append("check-scope after verification")
@@ -1892,7 +1893,8 @@ def run_final(slug: str, change: Path, timeout: float) -> tuple[str | None, int 
         results.append({"command": command, "exit": code, "seconds": round(time.monotonic() - started)})
         logs.append(f"$ {command}\n{output}")
     runs = ensure_runs(change / "runs")
-    (runs / "final-verification.log").write_text("\n".join(logs), encoding="utf-8")
+    log = runs / "final-verification.log"
+    log.write_text("\n".join(logs), encoding="utf-8")
     passed = all(item["exit"] == 0 for item in results)
     record = {"at": timestamp(), "commands": commands, "results": results, "passed": passed, "snapshot": snapshot}
     (runs / FINAL_RUN).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -1900,7 +1902,7 @@ def run_final(slug: str, change: Path, timeout: float) -> tuple[str | None, int 
     if not passed:
         failed = next(i for i, item in enumerate(results) if item["exit"] != 0)
         return None, emit(commands, "FAIL", [f"runs/{FINAL_RUN}"], summary,
-                          "fix the failure (executable fixes go to a worker), then finalize --run again",
+                          f"fix the failure (executable fixes go to a worker; log: {log}), then finalize --run again",
                           tail(logs[failed]))
     return f"{summary} (finalize --run, runs/final-verification.log)", None
 
@@ -1954,7 +1956,7 @@ def finalize(slug: str, root: str | None, *, observed: str | None = None, requir
         if failure is not None:
             return failure
         observed = f"{ran}; {observed}" if observed else ran
-        checked.append("verification.final PASS")
+        checked.append(f"verification.final PASS: {ran}")
     lines = list(plan.lines)
     # 1. The Round log guidance and its indented example are template text once a real round exists.
     if "Review result" in plan.sections:

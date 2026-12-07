@@ -83,12 +83,14 @@ class TaskBriefTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         brief = (self.change / "runs" / "T1-brief.md").read_text(encoding="utf-8")
+        self.assertTrue(brief.startswith("# Brief: T1 of `demo`\n\n## Task\n"))
         self.assertIn("### T1 — Skip reminded", brief)
         self.assertIn("### R1 — Skip reminded", brief)
         self.assertIn("### A1 — Already reminded", brief)
         self.assertIn("Keep the job transport-only.", brief)
         self.assertIn("runs/T1-report.md", brief)
         self.assertIn("worker-result.schema.json", brief)
+        self.assertNotIn("## Accepted dependency context", brief)
         for foreign in ("### T2", "### R2", "### A2"):
             self.assertNotIn(foreign, brief)
 
@@ -109,6 +111,7 @@ class TaskBriefTest(unittest.TestCase):
         brief = self.change.joinpath('runs/T1-brief.md').read_text()
         self.assertIn('### R2 — Unrelated', brief)
         self.assertIn('Existing adapter is wired and verified.', brief)
+        self.assertLess(brief.index('## Accepted dependency context'), brief.index('## Contract'))
         self.assertIn('Preserve the existing adapter', brief)
         self.assertNotIn('### T2 — Other', brief)
 
@@ -122,11 +125,21 @@ class TaskBriefTest(unittest.TestCase):
         self.assertIn(str(SCRIPT.parent.parent / 'assets/worker-result.schema.json'), brief)
 
     def test_optional_test_context_is_task_local_without_loading_runbooks(self) -> None:
-        context = "- **Test context:** `tests/Browser/Example.php`; `docs/testing/browser.md#login`; test-only DB.\n"
-        (self.change / "plan.md").write_text(PLAN.replace("### T2", context + "\n### T2"), encoding="utf-8")
+        verification = (
+            "- **Test first:** Assert an already reminded invoice is skipped.\n"
+            "- **Verification:** `phpunit tests/Browser/Example.php`\n"
+            "- **Verification inputs:** `phpunit.xml`, `tests/bootstrap.php`\n"
+            "- **Test context:** `tests/Browser/Example.php`; `docs/testing/browser.md#login`; test-only DB.\n"
+        )
+        runbook = self.repo / "docs/testing/browser.md"
+        runbook.parent.mkdir(parents=True)
+        runbook.write_text("## Login\n\nRunbook contents stay in the source file.\n", encoding="utf-8")
+        (self.change / "plan.md").write_text(PLAN.replace("### T2", verification + "\n### T2"), encoding="utf-8")
         self.assertEqual(self.run_cli("demo", "T1").returncode, 0)
         brief = (self.change / "runs/T1-brief.md").read_text()
-        self.assertIn(context.strip(), brief)
+        task = brief.split("## Task\n", 1)[1].split("## Contract\n", 1)[0]
+        self.assertIn(verification, task)
+        self.assertNotIn("Runbook contents stay in the source file.", brief)
         self.assertNotIn("### T2", brief)
 
 

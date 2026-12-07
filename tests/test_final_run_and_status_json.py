@@ -29,14 +29,18 @@ class FinalRunTest(Run411Base):
         self.assertIn('--observed', result.stdout)
 
     def test_run_records_and_validate_accepts_until_code_changes(self):
-        self.configure()
+        self.configure(['python3 check_label.py',
+                        'python3 -c "print(chr(65) * 10000)"'])
         self.assertEqual('final-run', self.status()['next']['kind'])  # before the first review
         result = self.run_step('finalize', 'demo', '--run')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn('verification.final PASS', result.stdout)
+        self.assertIn('runs/final-verification.log', result.stdout)
+        self.assertNotIn('A' * 100, result.stdout)
+        self.assertIn('A' * 10000, (self.change / 'runs' / 'final-verification.log').read_text())
         record = self.record()
         self.assertTrue(record['passed'])
-        self.assertEqual(['python3 check_label.py'], record['commands'])
+        self.assertEqual(['python3 check_label.py', 'python3 -c "print(chr(65) * 10000)"'], record['commands'])
         self.assertTrue(record['snapshot'].startswith('sha256:'))
         self.assertIn('finalize --run', self.plan.read_text())
         state = self.status()
@@ -52,15 +56,20 @@ class FinalRunTest(Run411Base):
         self.assertFalse(self.status()['final_run']['ok'])
 
     def test_failed_run_is_recorded_and_refused(self):
-        self.configure(['python3 check_label.py', 'python3 -c "raise SystemExit(3)"'])
+        failure = 'python3 -c "print(chr(65) * 10000); print(123456); raise SystemExit(3)"'
+        self.configure(['python3 check_label.py', failure])
         result = self.run_step('finalize', 'demo', '--run')
         self.assertEqual(1, result.returncode, result.stdout)
         self.assertIn('result: FAIL', result.stdout)
         self.assertIn('exit 3', result.stdout)
+        self.assertIn('runs/final-verification.log', result.stdout)
+        self.assertTrue(result.stdout.rstrip().endswith('123456'))
+        self.assertNotIn('A' * 10000, result.stdout)
+        self.assertIn('A' * 10000, (self.change / 'runs' / 'final-verification.log').read_text())
         self.assertFalse(self.record()['passed'])
         self.assertEqual([0, 3], [item['exit'] for item in self.record()['results']])
         self.assertNotIn('finalize --run', self.plan.read_text())
-        self.assertIn('the recorded run failed: `python3 -c "raise SystemExit(3)"` exited 3', self.validate().stdout)
+        self.assertIn(f'the recorded run failed: `{failure}` exited 3', self.validate().stdout)
 
     def test_validate_requires_a_record_when_configured(self):
         self.configure()

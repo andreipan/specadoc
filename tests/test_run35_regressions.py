@@ -511,11 +511,15 @@ class DesignGateTest(unittest.TestCase):
 
     def test_a_round_after_a_recorded_one_is_a_re_review_of_its_findings_and_the_changes(self):
         """6.5: six whole design reviews, 31 minutes; the last rounds returned one narrow finding each."""
-        self.plan.write_text(INVENTORY_PLAN)
+        unchanged = "An unchanged decision for another part of the design stays in the source plan."
+        self.plan.write_text(INVENTORY_PLAN.replace("## Confirmed decisions\n",
+                                                    "## Confirmed decisions\n\n" + f"- {unchanged}\n" * 100))
         first = self.run_step('design-brief', 'demo')
         self.assertIn('(whole review)', first.stdout)
         brief = self.change / 'runs/design-brief.md'
-        self.assertTrue(brief.read_text().startswith('# Design review: `demo`'))
+        initial = brief.read_text()
+        self.assertTrue(initial.startswith('# Design review: `demo`'))
+        self.assertIn(unchanged, initial)
         self.assertEqual(1, self.review('FAIL', ['IMPORTANT']).returncode)
         self.resolve()
         self.plan.write_text(self.plan.read_text().replace('label source port', 'label source port and cache'))
@@ -525,7 +529,7 @@ class DesignGateTest(unittest.TestCase):
         text = brief.read_text()
         self.assertTrue(text.startswith('# Design re-review: `demo`'))
         self.assertIn('## Previous findings\n\n- IMPORTANT: src/port.py — x\n', text)
-        changes = text.split('## Changes since the reviewed design', 1)[1].split('## Requirements', 1)[0]
+        changes = text.split('## Changes since the reviewed design', 1)[1].split('````', 2)[1]
         self.assertIn('+| `src/port.py` | application | R1 needs a label source port and cache | port |', changes)
         self.assertIn('-| `src/port.py` | application | R1 needs a label source port | port |', changes)
         # 6.5 found three real IMPORTANT defects outside the changes, so they are still reported, as notes;
@@ -534,13 +538,32 @@ class DesignGateTest(unittest.TestCase):
                       'that proves it); an IMPORTANT or MINOR there belongs in `report` as a note', text)
         self.assertIn('Set `origin` on every finding', text)
         self.assertIn('second implementation', text, 'the first-review questions still apply to the changes')
-        self.assertIn('## Class inventory', text.split('## Changes since the reviewed design', 1)[1])
+        self.assertIn('F1.1', text.split('## Previous findings', 1)[1].split('## Changes', 1)[0])
+        self.assertIn('resolved: plan.md Class inventory', text)
+        self.assertIn('affected Requirements (including R1) and their Constraints', text)
+        self.assertIn('requirement-to-check matrix and Class inventory', text)
+        self.assertNotIn(unchanged, text)
+        self.assertLess(len(text), len(initial) / 2)
         self.assertIn('--- reviewed plan.md', changes)
         self.assertNotIn('**Result:** FAIL', changes, 'the recorded verdict is not a design change')
         whole = self.run_step('design-brief', 'demo', '--full')
         self.assertIn('(whole review)', whole.stdout)
         self.assertTrue(brief.read_text().startswith('# Design review: `demo`'))
         self.assertNotIn('## Previous findings', brief.read_text())
+        self.assertIn(unchanged, brief.read_text())
+
+    def test_an_incomplete_previous_snapshot_falls_back_to_whole_review(self):
+        self.plan.write_text(INVENTORY_PLAN)
+        self.assertEqual(0, self.run_step('design-brief', 'demo').returncode)
+        self.assertEqual(0, self.review('PASS').returncode)
+        (self.change / 'runs' / 'design-reviewed' / 'plan.md').unlink()
+
+        result = self.run_step('design-brief', 'demo')
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn('(whole review)', result.stdout)
+        text = (self.change / 'runs' / 'design-brief.md').read_text()
+        self.assertIn('## Class inventory', text)
+        self.assertNotIn('## Changes since the reviewed design', text)
 
     def test_a_re_review_shows_task_and_spec_changes_and_only_those_made_after_the_brief(self):
         """The reviewer reads plan.md tasks and spec.md too; 6.6 edited both while the reviewer ran."""
