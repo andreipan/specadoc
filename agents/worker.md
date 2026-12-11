@@ -96,8 +96,9 @@ Do not:
   task states apply;
 - edit outside the explicitly allowed task files.
 
-Keep the complete report at or below 600 words. Report each successful command
-as one line with its result; never paste successful log bodies.
+The controller reads this report into its own context, so keep it compact.
+Report each successful command as one line with its result; never paste
+successful log bodies.
 
 Return exactly:
 
@@ -111,7 +112,7 @@ One of:
 - BLOCKED — a decision is needed that the task does not make.
 
 ## Summary
-Maximum 5 concise bullets.
+A few concise bullets: what changed and why.
 
 ## Files changed
 List every changed file and its purpose.

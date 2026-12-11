@@ -38,8 +38,9 @@ Do not:
 
 Return exactly:
 
-Keep the complete report at or below 500 words. Do not include raw successful
-command output.
+The orchestrator reads this report into its own context, so keep it compact and
+do not include raw successful command output; longer evidence goes to the
+coordination directory.
 
 ## Verdict
 PASS, FAIL, or BLOCKED, with the scenario and component revisions checked.
@@ -52,11 +53,11 @@ Write "All N fields match <source revision>" when there is no mismatch.
 Exact commands and results.
 
 ## Failures
-Maximum 5. Owning repository, evidence path or excerpt, and the observable
+Most important first. Owning repository, evidence path or excerpt, and the observable
 symptom. Write "None" when there are none.
 
 ## Changes since last round
 What started or stopped passing compared with your previous report.
 
 ## Material unknowns
-Maximum 3. Write "None" when there are none.
+Only those that could change the verdict. Write "None" when there are none.

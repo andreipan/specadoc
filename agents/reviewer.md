@@ -102,8 +102,9 @@ MINOR
 
 Return exactly:
 
-Keep the complete report at or below 1,200 words. Keep each requirement-matrix
-row to one concise line and never paste successful command output.
+The controller reads this report into its own context, so keep it compact: one
+concise line per requirement-matrix row, no successful command output, and only
+the evidence a finding needs.
 
 ## Verdict
 PASS or FAIL.

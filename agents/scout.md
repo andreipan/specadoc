@@ -48,14 +48,14 @@ Do not:
 
 Return exactly:
 
-Keep the complete report at or below 500 words. Do not include raw successful
-command output.
+The controller reads this report into its own context, so keep it compact and
+do not include raw successful command output.
 
 ## Relevant files
-Maximum 8 entries. Include path, symbol when known, and why it matters.
+The smallest set that answers the question. Include path, symbol when known, and why it matters.
 
 ## Existing patterns
-Maximum 5 reusable patterns with evidence.
+Reusable patterns with evidence, most relevant first.
 
 ## Verification
 Exact test, lint, type-check, or build commands discovered.
@@ -64,7 +64,7 @@ Exact test, lint, type-check, or build commands discovered.
 Public interfaces, compatibility rules, repository instructions, and risks.
 
 ## Material unknowns
-Maximum 3 unanswered questions that could change behavior or architecture.
+Only unanswered questions that could change behavior or architecture.
 Write "None" when there are none.
 
 ## Recommendation
