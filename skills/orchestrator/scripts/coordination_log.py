@@ -29,6 +29,7 @@ import argparse
 import hashlib
 import json
 import time
+import tempfile
 import re
 import sys
 from datetime import datetime, timezone
@@ -203,7 +204,7 @@ def receipt_path(log, checkpoint):
 def receive(log, checkpoint, controller):
     if not controller or not checkpoint.startswith(controller + "+") or checkpoint.count("+") < 2:
         raise ValueError("checkpoint belongs to a different controller")
-    marker = re.compile(r"(?im)^-\s+Checkpoint\s+" + re.escape(checkpoint) + r"(?=[.:\s,]|$)")
+    marker = re.compile(r"(?m)^-\s+(?i:Checkpoint)\s+" + re.escape(checkpoint) + r"(?=\s|$|[.:,](?:\s|$))")
     matches = [(key, body) for key, body in entries(log) if marker.search(body)]
     if not matches:
         return None
@@ -223,11 +224,13 @@ def ack(log, checkpoint, controller, digest):
         raise ValueError("no matching decision to acknowledge")
     path = receipt_path(log, checkpoint)
     path.parent.mkdir(exist_ok=True)
-    try:
-        with path.open("x") as receipt:
-            json.dump([controller, decision["id"], digest], receipt)
-    except FileExistsError:
-        return False
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent) as receipt:
+        json.dump([controller, decision["id"], digest], receipt)
+        receipt.flush()
+        try:
+            path.hardlink_to(receipt.name)
+        except FileExistsError:
+            return False
     return True
 
 

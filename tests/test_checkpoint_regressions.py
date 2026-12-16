@@ -68,3 +68,9 @@ class CheckpointTest(unittest.TestCase):
             self.assertTrue(coordination_log.ack(log, key, "controller", decision["digest"]))
             self.assertFalse(coordination_log.ack(log, key, "controller", decision["digest"]))
             self.assertTrue(coordination_log.receive(log, key, "controller")["acknowledged"])
+
+    def test_receipt_requires_complete_key(self):
+        log = self.repo / "coordination.md"
+        log.write_text("### D76 — approval\n- Checkpoint ctl+slug+plan.r2. Go\n")
+        self.assertIsNone(coordination_log.receive(log, "ctl+slug+plan", "ctl"))
+        self.assertIsNotNone(coordination_log.receive(log, "ctl+slug+plan.r2", "ctl"))
