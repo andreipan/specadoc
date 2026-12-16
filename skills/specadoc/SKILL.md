@@ -15,16 +15,13 @@ approvals, routing and evidence.
 
 Explicit modes win:
 
-- `explore <request>` — establish facts and stress-test the idea without files;
-  read `references/explore.md`.
-- `propose <request|slug>` — produce and validate `spec.md` plus `plan.md`; read
-  `references/propose.md`.
-- `apply <slug>` — implement an approved plan and collect final evidence; read
-  `references/apply.md`.
-- `light <request>` — one-session change that updates capability specs without
-  a change folder; read `references/light.md`.
-- `archive <slug> [--dry-run] [--force]` — close a change into one bounded
-  `record.md`; read `references/archive.md`. Never select archive implicitly.
+- `explore <request>` — investigate without edits. Read `references/explore.md`.
+- `propose <request|slug>` — validate spec and plan. Read `references/propose.md`.
+- `apply <slug>` — implement approved work and verify. Read `references/apply.md`.
+- `light <request>` — one session, capability updates, no change folder.
+  Read `references/light.md`.
+- `archive <slug> [--dry-run] [--force]` — one bounded `record.md`.
+  Read `references/archive.md`. Never select archive implicitly.
 
 Without an explicit mode:
 
@@ -36,10 +33,8 @@ Without an explicit mode:
    permission model, or an irreversible data effect.
 4. Otherwise select `light`, including small local fixes.
 
-Start propose and apply with `scripts/specadoc_step.py bootstrap <slug> --phase propose|apply`.
-Pass `--brief <controller-packet.json>` when provided. Read the indicated
-rules in full once and follow their conditional references and nested repository
-instructions. Check routing errors before launching the affected role.
+For propose/apply run `specadoc_step.py bootstrap <slug> --phase propose|apply`
+with `--brief <packet>` if supplied. Read required rules in full once.
 
 ## Shared invariants
 
@@ -73,18 +68,15 @@ instructions. Check routing errors before launching the affected role.
 
 ## Continuity of an active change
 
-Once explicitly selected, keep follow-ups in this lifecycle, including small
-visual/verification fixes and resumed implementation. Reuse accepted spec/plan,
-scout evidence and approvals while behavioral requirements are unchanged; append
-evidence to the existing plan.
+Keep follow-ups here, including visual fixes, verification and resumed work.
+Reuse accepted plans, specs, scout evidence and approvals for unchanged
+behavior. Append evidence to the plan. Only a different change or behavioral
+contract starts a new lifecycle.
 
-A bounded controller follow-up may replace a worker under the routing rules,
-not final verification or independent review of a new executable diff. PASS
-remains valid for `archive` after only plan, capability, archive-summary,
-accounting or archive-record edits. Production code, tests, migrations,
-executable config, public contracts or approved requirements changing requires
-final `apply`. Start a new lifecycle only for a changed behavioral contract or
-a different change.
+Routing may allow a controller fix. Always verify and independently review
+new executable diffs. Plan, capability, archive and accounting edits alone
+preserve PASS for `archive`. Changes to code, tests, migrations, executable
+config, public contracts or approved requirements require final `apply`.
 
 ## Progressive references
 

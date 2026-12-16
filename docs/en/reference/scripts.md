@@ -454,6 +454,13 @@ Exit codes:
 
 ## specadoc_step.py
 
+Use `bootstrap <slug> --phase propose|apply [--brief FILE]` for read-only context.
+For external workers `execute <slug> T3 --controller-runtime claude` returns JSON.
+Repeat after WAITING. Check the report before accepting. A bounded re-review
+uses `pre-review --review-type re-review --bounded-fix` only for unchanged contracts,
+architecture and scope. Handoff writes a companion runs/handoff.json.
+
+
 Runs one lifecycle step and prints a compact result. Each step uses the logic
 of `review_snapshot.py`, `task_brief.py` and `validate_change.py`.
 
@@ -739,6 +746,21 @@ is never used again: the next number is the largest number plus one. The item
 text is at most 4096 bytes. The register file must exist.
 
 Exit codes: 0 success, 1 an error.
+
+## controller.py
+
+Run from the checkout. Before large runs use `context <log> --tokens N`.
+At 150k, add `--controllers`, `--stack` and `--next` for the successor.
+Use `--short` for a clarification. Generate a step packet with
+`brief <log> <step> <slug> --mandate D1 --source step.md --facts facts.md --report COMMAND`.
+Repeat `--decision`, `--contract` and `--dependency` for additional inputs.
+Send stdout as a file. Use coordination_log.py receive and ack for controller receipts.
+
+## step_events.py
+
+Use `step_events.py STEP.jsonl KIND [--key ID]` per step. See the controller
+reference for event types. Include `--events STEP.jsonl --metrics REPORT.json`
+when collecting tokens. Appending also writes a local mode report by default.
 
 ## coordination_log.py
 

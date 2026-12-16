@@ -224,4 +224,3 @@ in `references/controller-brief.md` for decision delivery. A terminal reporting
 done can still have a completed reviewer selected. Never paste checkpoint
 decisions into that terminal. Keep explicit continuation for a named new
 assignment to a reviewer or integration verifier separate from delivery.
-

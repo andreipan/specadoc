@@ -2,13 +2,10 @@
 
 Load this reference only for `specadoc propose`.
 
-1. Give the foreground scout the bootstrap packet's scout evidence and
-   dependency list when available. Recheck source hashes on the actual checkout,
-   changed sources, dependencies, contradictions and incomplete evidence.
-   Research independently wherever coverage or freshness is uncertain.
-   Reuse accepted explore evidence; do not repeat reconnaissance. A foreground
-   scout maps the local code to change and any external contract; open only
-   the files a decision turns on (4.9–5.2: self-reading reached 144–191k).
+1. Give the foreground scout bootstrap evidence and dependencies. Reuse
+   accepted explore facts. Check hashes, changed sources, dependencies and
+   disputes. Research gaps independently. Map affected code and external
+   contracts. Open only files a decision needs.
 2. Initialize `docs/specadoc/<slug>/spec.md` and `plan.md` with
    `scripts/init_change.py --scout <report|agent id>` from the repository root.
    Add design/research only when the artifact rules require them.

@@ -1,4 +1,4 @@
-<!-- source-sha256: 9603292e20ed4fc9fa4eb3420c86644133c5ee4e1bad49557f3ccde097919660 -->
+<!-- source-sha256: 44034a0cbca83017aac93b5109713746d6395866aeb0889d7d6f92fd9c080356 -->
 # Скрипты
 
 [English](../../en/reference/scripts.md)
@@ -464,6 +464,13 @@ python3 <skill-root>/scripts/run_role.py stop RUN_FILE
 
 ## specadoc_step.py
 
+Команда `bootstrap <slug> --phase propose|apply [--brief FILE]` собирает входные материалы.
+Для внешнего исполнителя используйте `execute <slug> T3 --controller-runtime claude`.
+При WAITING повторите команду. Проверьте отчёт до приёмки. Для точечного ревью
+используйте `pre-review --review-type re-review --bounded-fix` при неизменных
+контрактах, архитектуре и границах задачи. Handoff сохраняет также runs/handoff.json.
+
+
 Выполняет один шаг жизненного цикла и выводит компактный результат. Каждый шаг
 использует логику `review_snapshot.py`, `task_brief.py` и `validate_change.py`.
 
@@ -756,6 +763,21 @@ python3 <orchestrator-root>/scripts/ba_register.py list <file> [--status TEXT]
 Текст пункта — не больше 4096 байт. Файл реестра должен существовать.
 
 Коды выхода: 0 успех, 1 ошибка.
+
+## controller.py
+
+Перед большим прогоном выполните `context <log> --tokens N`. При 150 тыс.
+добавьте `--controllers`, `--stack` и `--next` для преемника. Для уточнения
+используйте `--short`. Команда `brief <log> <step> <slug> --mandate D1 --source step.md --facts facts.md --report COMMAND`
+печатает JSON. Повторяйте `--decision`, `--contract` и `--dependency` для
+дополнительных входов. Решения получает и подтверждает контроллер через
+coordination_log.py receive и ack.
+
+## step_events.py
+
+Команда `step_events.py STEP.jsonl KIND [--key ID]` обновляет сводку шага.
+При сборе токенов передайте `--events STEP.jsonl --metrics REPORT.json`.
+При записи в план отчёт фазы также сохраняется автоматически.
 
 ## coordination_log.py
 
