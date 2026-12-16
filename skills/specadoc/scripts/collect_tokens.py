@@ -148,8 +148,8 @@ def _claude_scan(path: Path, execution: Execution, window: Window = (None, None)
                 continue
             if since is not None or until is not None:
                 moment = _moment(record.get("timestamp"))
-                if moment is not None and ((since is not None and moment < since)
-                                           or (until is not None and moment >= until)):
+                if moment is None or ((since is not None and moment < since)
+                                      or (until is not None and moment >= until)):
                     continue
             blocks = (record.get("message") or {}).get("content", [])
             for block in blocks if isinstance(blocks, list) else []:
@@ -374,8 +374,10 @@ def collect_opencode(directory: str, db_path: Path,
         with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
             for run in executions:
                 tools = Tools(run)
-                for ident, in db.execute("SELECT id FROM session_message WHERE session_id=? "
+                for ident, message in db.execute("SELECT id, data FROM session_message WHERE session_id=? "
                                          "AND type='assistant' ORDER BY seq", (run.execution_id,)):
+                    if not json.loads(message).get("tokens"):
+                        continue
                     run.requests += 1
                     for data, in db.execute("SELECT data FROM session_part WHERE message_id=? "
                                             "AND type='tool' ORDER BY ordinal", (ident,)):
@@ -672,6 +674,21 @@ def ledger_sessions(change: Path, mode: str) -> list[Path]:
     return [path for path in paths if path.is_file()]
 
 
+def event_window(path: Path | None) -> Window:
+    if path is None:
+        return None, None
+    start = end = None
+    for line in path.read_text().splitlines():
+        event = json.loads(line)
+        if event["kind"] == "start" and start is None:
+            start = datetime.fromtimestamp(event["time"], timezone.utc)
+        elif event["kind"] == "accepted":
+            end = datetime.fromtimestamp(event["time"], timezone.utc)
+    if start is None:
+        raise ValueError(f"{path}: no step start")
+    return start, end
+
+
 def _collect(args: argparse.Namespace) -> list[Execution]:
     windows: dict[Path, Window] = {}
     if args.harness == "opencode":
@@ -700,6 +717,13 @@ def _collect(args: argparse.Namespace) -> list[Execution]:
         if not args.sources and not args.external_run:
             raise SystemExit(f"error: --harness {args.harness} requires transcript paths")
         paths = [Path(source) for source in args.sources]
+        if args.harness == "claude" and getattr(args, "events", None):
+            start, end = event_window(args.events)
+            for path in paths:
+                for transcript in (path.glob("*.jsonl") if path.is_dir() else [path]):
+                    low, high = windows.get(transcript, (None, None))
+                    windows[transcript] = (max(t for t in (low, start) if t is not None),
+                                           min(t for t in (high, end) if t is not None) if high or end else None)
         executions = (collect_claude(paths, windows) if args.harness == "claude"
                        else collect_codex(paths))
     return merge_runs(executions, collect_external_runs(args.external_run))
@@ -708,14 +732,22 @@ def _collect(args: argparse.Namespace) -> list[Execution]:
 def merge_runs(native, external):
     by_id = {}
     for run in [*native, *external]:
-        by_id[run.harness, run.session_id or run.execution_id] = run
+        identity = run.harness, run.session_id or run.execution_id
+        if original := by_id.get(identity):
+            # Settled worker totals own the session. Older records lack tool metadata.
+            if not run.requests:
+                run.requests = original.requests
+            for key in ("tool_result_bytes", "repeated_reads"):
+                if getattr(run, key) is None:
+                    setattr(run, key, getattr(original, key))
+        by_id[identity] = run
     return list(by_id.values())
 
 
 def metrics(executions, events):
     groups = {}
     for e in executions:
-        key = e.harness + ("/worker" if e.execution_id.startswith("external:") else "/native")
+        key = e.harness + ("/" + e.role if e.execution_id.startswith("external:") else "/native")
         groups.setdefault(key, []).append(e)
     result = {}
     for key, runs in groups.items():

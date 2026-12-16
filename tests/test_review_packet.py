@@ -28,11 +28,20 @@ class ReviewPacketTest(unittest.TestCase):
         self.check_packet(True)
 
     def check_packet(self, expanded):
+        self.plan.write_text(self.plan.read_text().replace("- **Test first:", "- **Derived files:** `derived.py`\n- **Test first:", 1)
+                             .replace("## Review scope\n", "## Review scope\n- `derived.py`\n"))
+        (self.repo/"derived.py").write_text("before")
+        import subprocess
+        subprocess.run(["git", "add", "label.py", "derived.py", "check_label.py"], cwd=self.repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
+                        "commit", "-qm", "base"], cwd=self.repo, check=True)
         self.assertEqual(0,self.begin().returncode)
         self.assertEqual(0,self.run_step("review-result","demo","--result-file",self.result()).returncode)
+        (self.repo/"derived.py").write_text("after")
         if expanded:
             self.plan.write_text(self.plan.read_text().replace("Replace the return", "Redesign the return"))
         result = self.begin("re-review", "--bounded-fix")
         self.assertEqual(0,result.returncode,result.stdout)
         packet = json.loads((self.change/"runs/G2-review.json").read_text())
-        self.assertEqual("full" if expanded else "targeted",packet["scope"])
+        self.assertEqual("full" if expanded else "targeted",packet["scope"], packet)
+        self.assertEqual(["R1"], packet["tasks"]["T1"]["requirements"])

@@ -1703,7 +1703,7 @@ def review_packet(change, plan, round_id, manifest, files, bounded):
     import hashlib
     import difflib
     from validate_change import ids_in
-    from review_snapshot import task_scope, in_scope
+    from review_snapshot import allows_change, task_derived, task_scope
     runs = change / "runs"
     latest = latest_review_round(plan)
     previous = latest[0] if latest else None
@@ -1730,9 +1730,14 @@ def review_packet(change, plan, round_id, manifest, files, bounded):
                 findings = [line for line in plan.lines[start:end]
                             if re.match(r"- (BLOCKER|IMPORTANT|MINOR) ", line)]
     affected = {}
+    covered = set()
     for key, fields in tasks.items():
         patterns, _ = task_scope(plan, key)
-        if any(in_scope(path, patterns) or "!" + path in patterns for path in paths):
+        derived, _ = task_derived(plan, key)
+        owned = {path for kind, entries in delta.items() for path in entries
+                 if path in paths and allows_change(path, kind, patterns, derived)}
+        covered.update(owned)
+        if owned:
             affected[key] = dict(requirements=ids_in(fields.get("Requirements", ""), "R"),
                                  verification=fields.get("Evidence"), checks=fields.get("Verification"))
     full = runs / f"{round_id}-head.diff"
@@ -1742,6 +1747,7 @@ def review_packet(change, plan, round_id, manifest, files, bounded):
         comparison = runs / f"{round_id}-since-{previous}.diff"
         comparison.write_text("".join(difflib.unified_diff(old.read_text().splitlines(True),
                               full.read_text().splitlines(True), fromfile=old.name, tofile=full.name)))
+    targeted = targeted and covered == paths and comparison is not None
     packet = dict(scope="targeted" if targeted else "full", previous=previous, findings=findings,
                   boundary=signature, manifest=manifest, changes=delta, tasks=affected,
                   contracts=f"{change}/spec.md#Affected capabilities", full_diff=str(full) if full.exists() else None,

@@ -56,3 +56,22 @@ class ControllerInputTest(unittest.TestCase):
         record(log,"accepted")
         counts = json.loads(log.with_suffix(".summary.json").read_text())["events"]
         self.assertEqual([1,1,1], [counts[k] for k in ("message","redundant","timeout")])
+
+    def test_accepted_step_report(self):
+        import json
+        from datetime import datetime, timezone
+        from step_events import record, step_report
+        log = self.root / "step.jsonl"
+        record(log, "start")
+        record(log, "accepted")
+        start = json.loads(log.read_text().splitlines()[0])["time"]
+        event = dict(at_ms=start*1000, params=dict(terminal="t1", type="status",
+                     data=dict(status=dict(state="blocked"))))
+        (self.root/"hc-events.jsonl").write_text((json.dumps(event)+"\n")*2)
+        session = self.root/"controller.jsonl"
+        session.write_text(json.dumps(dict(type="assistant",timestamp=datetime.fromtimestamp(start, timezone.utc).isoformat(),requestId="1",message=dict(usage=dict(input_tokens=42)))))
+        report = step_report(log,self.root,[],[session],"t1")
+        self.assertEqual(42,report["environments"]["claude/native"]["unique"])
+        self.assertEqual(1,report["host"]["repeated_status"])
+        self.assertEqual(1,report["host"]["blocked_or_error"])
+        self.assertEqual(0,report["events"]["redundant"])

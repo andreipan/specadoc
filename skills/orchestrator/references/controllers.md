@@ -206,10 +206,12 @@ timeout for bounded check-ins, handoff for a successor, review for each round,
 rework for each corrective attempt and accepted at acceptance. Scope keys to
 one step and kind. A redundant receipt requires reconciliation with persisted
 state, never a repeated decision or launch. Check health on every timeout and
-error even for repeated keys. The summary updates locally. Before archive run
-the normal token collector with `--events <that-file> --metrics <step-report.json>`
-and all controller sessions and settled worker records. Keep per-mode reports
-separate. Unknown measurements stay null.
+error even for repeated keys. Before archive use `accepted --change <change-directory>`
+to generate the local step report from the session ledger and worker records.
+Add `--session` for each dedicated OpenCode root, `--transcript` for unrecorded
+Claude controllers and `--terminal` for the controller in an adjacent host
+event log. Report repeated host statuses separately from actual model wakes.
+Inspect missing usage and incomplete coverage before comparing costs.
 
 ## Session entry and shared delivery
 
