@@ -294,7 +294,9 @@ def start(args: argparse.Namespace) -> int:
     }
     prompt_digest = hashlib.sha256(prompt_path.read_bytes()).hexdigest()
     task = re.fullmatch(r"(T\d+)-brief\.md", prompt_path.name)
-    if args.role == "worker" and task and (prompt_path.parent.parent / "plan.md").is_file():
+    if args.role == "worker" and task and (
+            (prompt_path.parent.parent / "plan.md").is_file()
+            or prompt_path.with_name(f"{task[1]}-baseline.json").exists()):
         from task_state import dispatch_identity
         permit = prompt_path.with_name(f"{task[1]}-dispatch.json")
         identity = dispatch_identity(prompt_path, task[1])

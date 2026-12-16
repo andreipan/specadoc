@@ -224,6 +224,16 @@ def brief_size_warning(brief: str) -> str | None:
             f"it pulls in. Largest: {largest}")
 
 
+def brief_errors(change: Path, plan: Document) -> list[str]:
+    errors = []
+    for task, _, _ in plan.blocks("Tasks", "T"):
+        try:
+            build_brief(change, task)
+        except (OSError, ValueError, RuntimeError) as exc:
+            errors.append(f"{task}: {exc}")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("change_slug")
@@ -238,6 +248,11 @@ def main() -> int:
     if warning := legacy_warning(choice):
         print(warning, file=sys.stderr)
     change = Path(choice.path) / args.change_slug
+    if args.task == "check-all":
+        plan = Document(change / "plan.md", "plan.md")
+        errors = brief_errors(change, plan)
+        print("\n".join(errors) if errors else "all task briefs: PASS")
+        return 2 if errors else 0
     try:
         brief = build_brief(change, args.task)
     except BriefError as exc:

@@ -290,7 +290,7 @@ def dispatch(slug: str, task: str, root: str | None, controller: str | None = No
              context_tokens: int | None = None, reopen: str | None = None) -> int:
     runs = Path(resolve_root(root).path) / slug / "runs"
     permit = runs / f"{task}-dispatch.json"
-    if permit.exists():
+    if permit.exists() and permit.parent.resolve().is_relative_to(Path(resolve_root(root).path).resolve()):
         permit.unlink()
     context_tokens, context_source = observed_context(controller, context_tokens)
     guard = context_limits()["dispatch_guard"]
@@ -1400,13 +1400,8 @@ def approve(slug: str, root: str | None, by: str, source: str, bindings: str | N
     gate = run_script("validate_change.py", slug, "--phase", "plan", *root_args(root))
     if gate.returncode:
         return emit(checked, "BLOCKED", [], tail(gate.stderr + gate.stdout), "fix the plan, then approve")
-    from task_brief import build_brief
-    errors = []
-    for task, _, _ in plan.blocks("Tasks", "T"):
-        try:
-            build_brief(change, task)
-        except (OSError, ValueError, RuntimeError) as exc:
-            errors.append(f"{task}: {exc}")
+    from task_brief import brief_errors
+    errors = brief_errors(change, plan)
     checked.append("all task briefs")
     if errors:
         return emit(checked, "BLOCKED", [], "; ".join(errors), "fix task briefs before approval")
@@ -1447,7 +1442,7 @@ def approve(slug: str, root: str | None, by: str, source: str, bindings: str | N
             break
     text = "\n".join(lines).rstrip("\n") + "\n"
     plan_path.write_text(text, encoding="utf-8")
-    record = {"by": by, "source": " ".join(source.split()), "at": at,
+    record = {"by": by, "bindings": shown, "source": " ".join(source.split()), "at": at,
               "artifacts": {name: digest(change / name) for name in APPROVAL_ARTIFACTS if (change / name).is_file()}}
     (change / "runs").mkdir(exist_ok=True)
     save(change / "runs" / "approval.json", record)
@@ -2354,6 +2349,11 @@ def execute(args):
     binding = f"worker {route['runtime']}/{route['model']}/{route['effort']}"
     shown = next((line.split("**Bindings shown:**", 1)[1] for _, line in plan.body("Plan approval")
                   if line.startswith("**Bindings shown:**")), "")
+    approval_path = runs / "approval.json"
+    if approval_path.exists():
+        approval = json.loads(approval_path.read_text())
+        if approval.get("bindings", shown.strip()) != shown.strip():
+            raise ValueError("recorded bindings differ from plan; obtain approval")
     if binding not in re.split(r"\s*[,;]\s*", shown.strip()) or approval_error(plan) or approval_drift(change):
         raise ValueError("worker binding or approval changed; obtain approval before execution")
     baseline = runs / f"{task}-baseline.json"
@@ -2384,12 +2384,17 @@ def execute(args):
     if (current.get("binding") != route or current.get("prompt_sha256") != digest(brief)
             or not baseline.is_file() or current.get("cwd") != str(Path.cwd())):
         raise ValueError("conflicting worker record; inspect before continuing")
-    waited = run_script("run_role.py", "wait", str(record), "--follow", "--timeout", str(args.timeout),
-                        "--shell-budget", str(args.shell_budget))
-    if waited.returncode:
-        reason = waited.stderr + waited.stdout
-        waiting = waited.returncode == STILL_RUNNING and "no-progress" not in reason
-        return finish(waited.returncode, "WAITING" if waiting else "BLOCKED", reason=reason)
+    command = [sys.executable, "-B", str(SCRIPTS / "run_role.py"), "wait", str(record),
+               "--follow", "--timeout", str(args.timeout), "--shell-budget", str(args.shell_budget)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as wait:
+        reason = ""
+        for line in wait.stdout:
+            print(line, end="", file=sys.stderr, flush=True)
+            reason = line.strip()
+        code = wait.wait()
+    if code:
+        waiting = code == STILL_RUNNING and "no-progress" not in reason
+        return finish(code, "WAITING" if waiting else "BLOCKED", reason=reason)
     result = run_script("run_role.py", "result", str(record))
     if result.returncode:
         error = runs / f"{name}.worker.error.txt"
@@ -2405,8 +2410,12 @@ def execute(args):
         if _parse_json_text(report.read_text()) != payload:
             raise ValueError("worker report differs from the returned result")
     state = payload["status"]
-    return finish(0 if state == "DONE" else 2, state, files=payload["files_changed"],
-                  tests=payload["tests"], findings=payload["concerns"], summary=payload["summary"],
+    def compact(value):
+        return value if len(value) <= 400 else value[:400] + "… (see full evidence)"
+
+    return finish(0 if state == "DONE" and not payload["concerns"] else 2, state, files=payload["files_changed"],
+                  tests={k: compact(v) for k, v in payload["tests"].items()},
+                  findings=payload["concerns"], summary=compact(payload["summary"]),
                   checks=verification_commands(slug, task, args.root),
                   unchecked=["controller verification and acceptance"] + ([] if report.exists() else ["report"]),
                   evidence=[str(full), str(report)] if report.exists() else [str(full)],
@@ -2689,6 +2698,9 @@ def main() -> int:
         print("error: task must look like T<n>", file=sys.stderr)
         return 2
     try:
+        if args.step in ("execute", "bootstrap") and (args.change_slug in (".", "..") or
+                Path(args.change_slug).name != args.change_slug):
+            raise ValueError("expected a single change slug")
         if args.step in ("execute", "bootstrap", "preflight", "dispatch", "pre-review", "design-brief", "design-review", "status"):
             args.controller_runtime = default_controller(args.controller_runtime)
         if args.step == "bootstrap":

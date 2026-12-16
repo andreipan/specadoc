@@ -36,6 +36,10 @@ class CheckpointTest(unittest.TestCase):
 
     def test_approval_builds_all_briefs_before_writing(self):
         (self.change/"spec.md").write_text(SPEC.replace("equal ready.", "equal ready (R21)."))
+        preview = subprocess.run([sys.executable, str(SCRIPTS/"task_brief.py"), "demo", "check-all"],
+                                 cwd=self.repo, capture_output=True, text=True)
+        self.assertIn("T3", preview.stdout)
+        self.assertNotEqual(0, preview.returncode)
         before = self.plan.read_bytes()
         result = self.run_step("approve", "demo", "--by", "user", "--source", "Go ahead")
         self.assertNotEqual(result.returncode, 0)

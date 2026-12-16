@@ -43,7 +43,7 @@ Load this reference only for `specadoc propose`.
    concern and the repository's artifact locations.
 6. List every new non-test file in `## Class inventory` and pass the design
    gate (`design-gate.md`) before approval.
-7. Run `validate_change.py <slug> --phase plan`, present a compact plan preview
+7. Run `validate_change.py <slug> --phase plan` and `task_brief.py <slug> check-all`. Present the plan
    with the role bindings line, any binding advice (`model-routing.md` →
    Bindings at plan approval, Binding advice) and the context figure from
    `status`, never an estimate, and stop for plan approval;
