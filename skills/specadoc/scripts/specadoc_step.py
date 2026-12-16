@@ -2253,10 +2253,73 @@ def wait_tidy(slug: str, runs: Path, timeout: float, interval: float) -> int:
                 "read any sub-agent reply that arrived, then wait again or inspect the worker")
 
 
+def reading(phase):
+    required = [Path(name) for name in ("HARNESS.md", "HARNESS.local.md", "AGENTS.md", "CLAUDE.md")
+                if Path(name).is_file()]
+    skill = SCRIPTS.parent
+    required += [skill / "SKILL.md", skill / "references" / (phase + ".md"),
+                 skill / "references/subagent-routing.md", skill / "references/model-routing.md"]
+    return list(map(str, required))
+
+
+def bootstrap(args):
+    import contextlib
+    import io
+    slug = args.change_slug
+    change = Path(resolve_root(args.root).path) / slug
+    with contextlib.redirect_stdout(io.StringIO()) as stream:
+        status(slug, args.root, args.controller_runtime, args.context_tokens, as_json=True)
+    state = json.loads(stream.getvalue())
+    packet = dict(phase=args.phase, state=state, required_in_full=reading(args.phase),
+                  roles={}, sections={}, next=state["next"])
+    if args.brief:
+        brief = json.loads(args.brief.read_text())
+        if brief["slug"] != slug:
+            raise ValueError("brief belongs to a different change")
+        packet["coordination"] = brief
+        packet["required_in_full"].extend([brief["standing"], brief["source"], brief["known_facts"],
+                                           *brief["contracts"]])
+    if args.controller_runtime:
+        from role_routing import resolve_role
+        for role in ("scout", "worker", "reviewer"):
+            try:
+                packet["roles"][role] = resolve_role(Path.cwd(), role, args.controller_runtime)
+            except ValueError as exc:
+                packet["roles"][role] = {"blocked": str(exc)}
+    else:
+        packet["routing"] = "resolve with host registry before dispatch"
+    if state["result"] == "active":
+        for name, headings in (("plan.md", ("Confirmed decisions", "Global constraints", "Plan approval",
+                                             "Reconnaissance evidence")),
+                               ("spec.md", ("Affected capabilities", "Constraints"))):
+            doc = Document(change / name, name)
+            for heading in headings:
+                if heading in doc.sections:
+                    start, end = doc.sections[heading]
+                    packet["sections"][f"{change / name}:{start+1}-{end}"] = "\n".join(doc.lines[start:end])
+        packet["contracts"] = [str(change / name) for name in APPROVAL_ARTIFACTS if (change/name).is_file()]
+        if args.phase == "apply":
+            packet["required_in_full"].extend(packet["contracts"])
+        if state["handoff"]:
+            packet["checkpoint"] = Path(state["handoff"]).read_text()
+        if args.phase == "propose" and state["approval"]["ok"]:
+            packet["next"] = {"kind": "apply", "text": "switch to apply before implementation"}
+    elif state["result"] == "not-started" and args.phase == "apply":
+        packet["next"] = {"kind": "blocked", "text": "propose and obtain approval first"}
+    packet["report"] = "status, files, RED/GREEN, checks, findings, unchecked conditions, evidence paths"
+    print(json.dumps(packet, ensure_ascii=False))
+    return 2 if packet["next"]["kind"] == "blocked" else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", help="Artifact root (default: resolved, see specadoc_root.py)")
     steps = parser.add_subparsers(dest="step", required=True)
+    boot = steps.add_parser("bootstrap")
+    boot.add_argument("change_slug")
+    boot.add_argument("--phase", choices=("propose", "apply"), required=True)
+    boot.add_argument("--context-tokens", type=int)
+    boot.add_argument("--brief", type=Path)
     for name in ("preflight", "dispatch", "accept", "amend", "manifest"):
         step = steps.add_parser(name)
         step.add_argument("change_slug")
@@ -2412,7 +2475,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 PROPOSE_STEPS = ("approve", "design-brief", "design-review", "design-resolve")
 # Read-only steps also run by an orchestrator; they must not record its session.
-UNRECORDED_STEPS = ("status", "preflight", "manifest", "deviation")
+UNRECORDED_STEPS = ("bootstrap", "status", "preflight", "manifest", "deviation")
 
 
 def record_session(args: argparse.Namespace) -> None:
@@ -2450,8 +2513,10 @@ def main() -> int:
         print("error: task must look like T<n>", file=sys.stderr)
         return 2
     try:
-        if args.step in ("preflight", "dispatch", "pre-review", "design-brief", "design-review", "status"):
+        if args.step in ("bootstrap", "preflight", "dispatch", "pre-review", "design-brief", "design-review", "status"):
             args.controller_runtime = default_controller(args.controller_runtime)
+        if args.step == "bootstrap":
+            return bootstrap(args)
         record_session(args)
         if args.step == "preflight":
             return preflight(args.change_slug, args.task, args.root, args.controller_runtime)

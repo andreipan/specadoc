@@ -36,6 +36,11 @@ Without an explicit mode:
    permission model, or an irreversible data effect.
 4. Otherwise select `light`, including small local fixes.
 
+Start propose and apply with `scripts/specadoc_step.py bootstrap <slug> --phase propose|apply`.
+Pass `--brief <controller-packet.json>` when provided. Read the indicated
+rules in full once and follow their conditional references and nested repository
+instructions. Check routing errors before launching the affected role.
+
 ## Shared invariants
 
 - Explicit invocation only; never create a second artifact tree.
