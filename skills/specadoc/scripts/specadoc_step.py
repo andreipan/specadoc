@@ -1115,6 +1115,17 @@ def design_resolve(slug: str, root: str | None, source: str) -> int:
 HANDOFF_LIMIT = 4096
 
 
+def materials(change):
+    return {name: digest(change / name) for name in (*APPROVAL_ARTIFACTS, "plan.md")}
+
+
+def checkpoint(change):
+    path = change / "runs/handoff.json"
+    previous = json.loads(path.read_text()).get("materials", {}) if path.exists() else {}
+    current = materials(change)
+    return dict(materials=current, changed=[k for k in current if previous and current[k] != previous.get(k)])
+
+
 def write_handoff(slug: str, root: str | None, source: str) -> int:
     """Overwrite the change's session handoff; plan.md keeps only its pointer."""
     if source != "-" and not Path(source).is_file():
@@ -1123,6 +1134,18 @@ def write_handoff(slug: str, root: str | None, source: str) -> int:
     text = (sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")).strip()
     if not text:
         raise ValueError("handoff is empty")
+    change = Path(resolve_root(root).path) / slug
+    for name in materials(change):
+        source_file = change / name
+        if not source_file.is_file():
+            continue
+        original = source_file.read_text().strip()
+        if original:
+            text = text.replace(original, f"See {source_file}")
+        for paragraph in re.split(r"\n\s*\n", original):
+            if len(paragraph) >= 160:
+                line = original[:original.index(paragraph)].count("\n") + 1
+                text = text.replace(paragraph, f"See {source_file} line {line}")
     size = len((text + "\n").encode("utf-8"))
     if size > HANDOFF_LIMIT:
         return emit(["handoff size"], "FAIL", [], f"handoff is {size} bytes (> {HANDOFF_LIMIT})",
@@ -1131,6 +1154,11 @@ def write_handoff(slug: str, root: str | None, source: str) -> int:
     path = Path(resolve_root(root).path) / slug / "runs" / "handoff.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text + "\n", encoding="utf-8")
+    info = checkpoint(change)
+    approval = change / "runs/approval.json"
+    info["approval"] = json.loads(approval.read_text()) if approval.exists() else None
+    info["required"] = {phase: reading(phase) for phase in ("propose", "apply")}
+    save(path.with_suffix(".json"), info)
     return emit(["handoff size", f"wrote {path} ({size} bytes)"], "CHECKED", [], "",
                 "a new session runs status, then reads this file instead of re-reading plan.md")
 
@@ -1675,9 +1703,63 @@ def tidy_changes(change: Path) -> list[str]:
                   if not Path(path).is_file() or digest(Path(path)) != value)
 
 
+def review_packet(change, plan, round_id, manifest, files, bounded):
+    """Provide a focused comparison without changing review history or round limits."""
+    import hashlib
+    import difflib
+    from validate_change import ids_in
+    from review_snapshot import task_scope, in_scope
+    runs = change / "runs"
+    latest = latest_review_round(plan)
+    previous = latest[0] if latest else None
+    prior_path = runs / f"{previous}-review.json"
+    prior = json.loads(prior_path.read_text()) if previous and prior_path.is_file() else {}
+    sections = ("Technical approach", "Class inventory", "Files and interfaces", "Global constraints",
+                "Confirmed decisions", "Review scope")
+    boundary = {heading: list(line for _, line in plan.body(heading))
+                for heading in sections if heading in plan.sections}
+    tasks = {key: task_fields(plan, start, end) for key, start, end in plan.blocks("Tasks", "T")}
+    boundary["tasks"] = {key: [row.get(k) for k in ("Files", "Derived files", "Requirements", "Depends on")]
+                         for key, row in tasks.items()}
+    boundary["design"] = digest(change / "design.md")
+    boundary["contract"] = manifest[CONTRACT_KEY]
+    signature = hashlib.sha256(json.dumps(boundary, sort_keys=True).encode()).hexdigest()
+    delta = diff(prior.get("manifest", {}), manifest)
+    paths = {path for group in delta.values() for path in group if path != CONTRACT_KEY}
+    targeted = (bounded and prior.get("boundary") == signature and not delta["added"]
+                and not delta["removed"] and not round_is_stale(latest[1]))
+    findings = []
+    if previous:
+        for key, start, end in plan.blocks("Review result", "G"):
+            if key == previous:
+                findings = [line for line in plan.lines[start:end]
+                            if re.match(r"- (BLOCKER|IMPORTANT|MINOR) ", line)]
+    affected = {}
+    for key, fields in tasks.items():
+        patterns, _ = task_scope(plan, key)
+        if any(in_scope(path, patterns) or "!" + path in patterns for path in paths):
+            affected[key] = dict(requirements=ids_in(fields.get("Requirements", ""), "R"),
+                                 verification=fields.get("Evidence"), checks=fields.get("Verification"))
+    full = runs / f"{round_id}-head.diff"
+    old = runs / f"{previous}-head.diff"
+    comparison = None
+    if previous and old.is_file() and full.is_file():
+        comparison = runs / f"{round_id}-since-{previous}.diff"
+        comparison.write_text("".join(difflib.unified_diff(old.read_text().splitlines(True),
+                              full.read_text().splitlines(True), fromfile=old.name, tofile=full.name)))
+    packet = dict(scope="targeted" if targeted else "full", previous=previous, findings=findings,
+                  boundary=signature, manifest=manifest, changes=delta, tasks=affected,
+                  contracts=f"{change}/spec.md#Affected capabilities", full_diff=str(full) if full.exists() else None,
+                  comparison=str(comparison) if comparison else None, evidence=files,
+                  instruction="Check all findings and changed lines. Expand to full review for any wider impact.")
+    path = runs / f"{round_id}-review.json"
+    save(path, packet)
+    return path, packet["scope"]
+
+
 def pre_review(slug: str, root: str | None, controller: str | None = None, *,
                review_type: str = "initial", reason: str | None = None,
-               decision: str | None = None, record_round: bool = False, withdraw: bool = False) -> int:
+               decision: str | None = None, record_round: bool = False, withdraw: bool = False, bounded: bool = False) -> int:
     change = Path(resolve_root(root).path) / slug
     if withdraw:
         from review_state import withdraw_round
@@ -1723,8 +1805,10 @@ def pre_review(slug: str, root: str | None, controller: str | None = None, *,
         identifier = insert_round(Path(resolve_root(root).path) / slug, payload, review_type,
                                   reason or ("corrections" if review_type == "re-review" else "implementation"), decision)
         files = review_files(change, identifier, changed)
+        packet, scope_kind = review_packet(change, plan, identifier, payload["manifest"], files,
+                                           bounded and review_type == "re-review")
         return emit(checked, "PASS", changed, "",
-                    f"dispatch independent reviewer for recorded {identifier}"
+                    f"dispatch independent reviewer for recorded {identifier} ({scope_kind} review, {packet})"
                     + (f"; name {' and '.join(files)} in its brief (the diff against HEAD and git status"
                        f"{', plus design obligations or worker deviations to check' if len(files) > 2 else ''}; "
                        "the reviewer needs no shell)" if files else ""),
@@ -2383,6 +2467,8 @@ def bootstrap(args):
             packet["required_in_full"].extend(packet["contracts"])
         if state["handoff"]:
             packet["checkpoint"] = Path(state["handoff"]).read_text()
+            packet["changed_since_checkpoint"] = checkpoint(change)["changed"]
+            packet["handoff_manifest"] = str(change / "runs/handoff.json")
         if args.phase == "propose" and state["approval"]["ok"]:
             packet["next"] = {"kind": "apply", "text": "switch to apply before implementation"}
     elif state["result"] == "not-started" and args.phase == "apply":
@@ -2461,6 +2547,8 @@ def build_parser() -> argparse.ArgumentParser:
     waited.add_argument("--controller-runtime", choices=("codex", "claude", "opencode"), type=normalize_runtime)
     review = steps.add_parser("pre-review")
     review.add_argument("change_slug")
+    review.add_argument("--bounded-fix", action="store_true",
+                        help="attest fixes preserve architecture, public contracts and task scope")
     review.add_argument("--review-type", choices=("initial", "re-review"), default="initial")
     review.add_argument("--reason", choices=("implementation", "corrections", "minor-fixes", "requirements", "polish"))
     review.add_argument("--review-decision", help="Decision authorizing a bounded extra round, with its author: the user's words, "
@@ -2680,7 +2768,7 @@ def main() -> int:
                         f"{identifier} saved; read findings before a user question or further edits")
         return pre_review(args.change_slug, args.root, args.controller_runtime,
                           review_type=args.review_type, reason=args.reason, decision=args.review_decision,
-                          record_round=not args.dry_run, withdraw=args.withdraw)
+                          record_round=not args.dry_run, withdraw=args.withdraw, bounded=args.bounded_fix)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if args.step in ("execute", "bootstrap"):
             print(json.dumps({"status": "BLOCKED", "reason": str(exc)}))

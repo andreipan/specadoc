@@ -201,3 +201,13 @@ Declare completion only when:
 - Final evidence is persisted in `plan.md`, including the requirement-to-check
   matrix, the per-execution token finals, and the review-round count
   (`measurement.md`).
+
+## Re-review packet
+
+Keep initial design and independent final review. When architecture, public
+contracts or scope change, request a full design review with `design-brief --full`
+and a full code review without `--bounded-fix`. Only after confirming all
+three are stable, pass `pre-review --review-type re-review --bounded-fix`.
+Give the reviewer the emitted packet, including the previous findings, changed
+paths, task checks, comparison of round diffs and full diff. Review in full on
+missing or uncertain evidence. Inspect originals for failed checks.
