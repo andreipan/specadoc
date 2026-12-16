@@ -1,5 +1,6 @@
 """Prepare an orchestrator transition or a controller's step-specific input."""
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -17,6 +18,33 @@ def transition(log, tokens, short=False, controllers=None, stack=None, action=No
     return {"action": "successor", "tokens": tokens, "brief": capsule(log),
             "controllers": controllers, "stack": stack, "next": action,
             "measurement": "Include successor startup and reload in the same step."}
+
+
+def research_input(path):
+    if not path.is_file():
+        return {"action": "independent research"}
+    block = re.search(r"^## Scout evidence\s+\x60{3}json\s+(.*?)\s+\x60{3}", path.read_text(), re.M | re.S)
+    if not block:
+        return {"action": "independent research", "source": str(path)}
+    try:
+        evidence = json.loads(block[1])
+        fields = ("facts", "contracts", "assumptions", "dependencies", "questions")
+        if not isinstance(evidence, dict) or not all(isinstance(evidence.get(k), list) for k in fields):
+            raise ValueError
+        if not isinstance(evidence.get("files"), dict) or not evidence["files"] or not evidence["facts"]:
+            raise ValueError
+        if not all(isinstance(f, dict) and f.get("claim") and f.get("source") for f in evidence["facts"]):
+            raise ValueError
+        stale = []
+        for name, checksum in evidence["files"].items():
+            file = Path(name)
+            if (file.is_absolute() or not file.resolve().is_relative_to(Path.cwd().resolve())
+                    or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != checksum):
+                stale.append(name)
+    except (OSError, ValueError, TypeError):
+        return {"action": "independent research", "source": str(path)}
+    return {"action": "recheck changed files, dependencies, disputed and incomplete claims; investigate gaps",
+            "changed": stale, "evidence": evidence}
 
 
 def prepare(log, step, slug, mandate, decisions, dependencies, facts, contracts, source, report):
@@ -43,7 +71,7 @@ def prepare(log, step, slug, mandate, decisions, dependencies, facts, contracts,
     return dict(step=step, slug=slug, standing=str(standing), mandate=mandate, record=str(log),
                 decisions={key: index[key] for key in selected}, source=str(source),
                 known_facts=str(facts), contracts=list(map(str, contracts)), dependencies=dependencies,
-                research=str(research) if research.exists() else None,
+                scout=research_input(research), research=str(research) if research.exists() else None,
                 authority="Read standing constraints and mandate in full. Escalate conflicts, new scope "
                           "and decisions outside the mandate before acting.",
                 envelope=str(refs / "controllers.md") + "#Report and decision envelope",

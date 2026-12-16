@@ -2330,8 +2330,13 @@ def execute(args):
 
 
 def reading(phase):
-    required = [Path(name) for name in ("HARNESS.md", "HARNESS.local.md", "AGENTS.md", "CLAUDE.md")
-                if Path(name).is_file()]
+    required = [Path(name) for name in ("AGENTS.md", "CLAUDE.md") if Path(name).is_file()]
+    for path in required.copy():
+        for name in re.findall(r"^@([^\s]+\.md)$", path.read_text(), re.M):
+            source = Path(name)
+            for item in (source, source.with_suffix(".local.md")):
+                if item.is_file() and item not in required:
+                    required.append(item)
     skill = SCRIPTS.parent
     required += [skill / "SKILL.md", skill / "references" / (phase + ".md"),
                  skill / "references/subagent-routing.md", skill / "references/model-routing.md"]

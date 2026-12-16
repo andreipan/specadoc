@@ -10,14 +10,8 @@ their local lifecycle, architecture, bounded workers, verification, and review.
 This skill is not another Specadoc lifecycle above them and does not require
 Foreman inside them. For one local change, prefer one ordinary controller.
 
-Before a large run and at each step boundary check observed context with
-`scripts/controller.py context <record> --tokens <count>`. At 150k or more
-supply `--controllers`, `--stack` and `--next`, update current state and pass
-only the returned brief and state to the successor per host notes. Include its
-startup in measurements. Keep short clarifications in this session (`--short`).
-
+Before large runs check `scripts/controller.py context` at 150k (see `references/controllers.md`).
 ## Establish the mandate
-
 1. Find the existing coordination record for this repository or roadmap first
    (`references/state.md`). Read its mandate and latest decisions; a step of
    the same roadmap continues that record and its standing mandate.
@@ -101,12 +95,7 @@ platform facts` section; move such a list between runs, never during one. Save t
 persistent memory only what the coordination record does not hold, and one
 record when the run closes.
 
-For a shared checkout with hc and Claude, use the controller receipt protocol
-in `references/controller-brief.md` for decision delivery. A terminal reporting
-done can still have a completed reviewer selected. Never paste checkpoint
-decisions into that terminal. Keep explicit continuation for a named new
-assignment to a reviewer or integration verifier separate from delivery.
-
+Use controller receipts for shared Claude terminals (`references/controller-brief.md`).
 Use supported status/events and compact reports, not full-log polling. Prefer
 the host's completion/failure event over waiting; a bounded wait is the fallback
 (`references/controllers.md` → Waiting). Follow

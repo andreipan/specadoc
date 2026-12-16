@@ -196,3 +196,32 @@ dependency lock update with network after the controller's denial and told it
 the routing authorizes it, also outside the sandbox (Specadoc `runners.md`); the
 controller runs it, and a host refusal is a blocker to report, not options.
 Keep briefs in accessible authorized locations; do not broaden global access.
+
+## Step measurements
+
+In the same shell call as the host action record
+`scripts/step_events.py <coordination-dir>/<step>.jsonl <kind> [--key <id>]`.
+Use start before launch, message with checkpoint key or changed host state id,
+timeout for bounded check-ins, handoff for a successor, review for each round,
+rework for each corrective attempt and accepted at acceptance. Scope keys to
+one step and kind. A redundant receipt requires reconciliation with persisted
+state, never a repeated decision or launch. Check health on every timeout and
+error even for repeated keys. The summary updates locally. Before archive run
+the normal token collector with `--events <that-file> --metrics <step-report.json>`
+and all controller sessions and settled worker records. Keep per-mode reports
+separate. Unknown measurements stay null.
+
+## Session entry and shared delivery
+
+Before a large run and at each step boundary check observed context with
+`scripts/controller.py context <record> --tokens <count>`. At 150k or more
+supply `--controllers`, `--stack` and `--next`, update current state and pass
+only the returned brief and state to the successor per host notes. Include its
+startup in measurements. Keep short clarifications in this session (`--short`).
+
+For a shared checkout with hc and Claude, use the controller receipt protocol
+in `references/controller-brief.md` for decision delivery. A terminal reporting
+done can still have a completed reviewer selected. Never paste checkpoint
+decisions into that terminal. Keep explicit continuation for a named new
+assignment to a reviewer or integration verifier separate from delivery.
+

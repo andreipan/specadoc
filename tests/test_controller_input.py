@@ -30,3 +30,29 @@ class ControllerInputTest(unittest.TestCase):
         data = prepare(self.log, "1.2", "demo", "D1", [], ["1.1"], self.log, [], self.log, "report")
         self.assertEqual(["D1", "D2"], list(data["decisions"]))
         self.assertIsNone(data["research"])
+
+    def test_scout_and_changed_input(self):
+        import hashlib
+        import json
+        from controller import research_input
+        source = Path("skills/orchestrator/SKILL.md")
+        data = dict(files={str(source):hashlib.sha256(source.read_bytes()).hexdigest()},
+                    facts=[dict(claim="rule",source="SKILL.md:1")], dependencies=["1.1"],
+                    assumptions=[], questions=[], contracts=[])
+        self.assertIn("independent",research_input(self.log)["action"])
+        for expected in [[], [str(source)]]:
+            self.log.write_text("## Scout evidence\n\x60\x60\x60json\n"+json.dumps(data)+"\n\x60\x60\x60")
+            self.assertEqual(expected,research_input(self.log)["changed"])
+            data["files"][str(source)] = "old"
+
+    def test_duplicate_wake(self):
+        import json
+        from step_events import record
+        log = self.root/"events.jsonl"
+        record(log,"start")
+        for _ in range(2):
+            record(log,"message","controller+demo+ready")
+        record(log,"timeout")
+        record(log,"accepted")
+        counts = json.loads(log.with_suffix(".summary.json").read_text())["events"]
+        self.assertEqual([1,1,1], [counts[k] for k in ("message","redundant","timeout")])

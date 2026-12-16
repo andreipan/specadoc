@@ -34,6 +34,11 @@ framework behaviour carry no such mark.
    irreversible data, security or money. B: everything else.
 5. A question that waits for a third party carries the decision that holds until it answers.
 6. Risks and blockers (a producer endpoint missing means the step cannot be done).
+7. End with a `## Scout evidence` section containing a fenced JSON object
+   (language `json`). Include `files` mapping each studied repository path to
+   its observed SHA-256, `facts` as objects with `claim` and `source` (file:line
+   or page id), and arrays `contracts`, `assumptions` (checked and how),
+   `dependencies` (step and effect) and `questions`. Keep open disputes explicit.
 Only facts that change a decision; about 8-15 KB.
 
 ## Return
