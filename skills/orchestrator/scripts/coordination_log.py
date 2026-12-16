@@ -26,6 +26,9 @@ host hook may inject it; without one the orchestrator runs it itself.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import time
 import re
 import sys
 from datetime import datetime, timezone
@@ -192,12 +195,55 @@ def capsule(path: Path, status: Path | None = None, max_lines: int = 60) -> str:
     return "\n".join(head + body + tail).rstrip() + "\n"
 
 
+def receipt_path(log, checkpoint):
+    key = hashlib.sha256(checkpoint.encode()).hexdigest()
+    return log.parent / "receipts" / (key + ".json")
+
+
+def receive(log, checkpoint, controller):
+    if not controller or not checkpoint.startswith(controller + "+") or checkpoint.count("+") < 2:
+        raise ValueError("checkpoint belongs to a different controller")
+    marker = re.compile(r"(?im)^-\s+Checkpoint\s+" + re.escape(checkpoint) + r"(?=[.:\s,]|$)")
+    matches = [(key, body) for key, body in entries(log) if marker.search(body)]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("ambiguous checkpoint; issue a new checkpoint key")
+    key, body = matches[0]
+    digest = hashlib.sha256(body.encode()).hexdigest()
+    path = receipt_path(log, checkpoint)
+    if path.exists() and json.loads(path.read_text()) != [controller, key, digest]:
+        raise ValueError("decision changed after receipt; reconcile before continuing")
+    return dict(id=key, text=body, digest=digest, acknowledged=path.exists())
+
+
+def ack(log, checkpoint, controller, digest):
+    decision = receive(log, checkpoint, controller)
+    if not decision or digest != decision["digest"]:
+        raise ValueError("no matching decision to acknowledge")
+    path = receipt_path(log, checkpoint)
+    path.parent.mkdir(exist_ok=True)
+    try:
+        with path.open("x") as receipt:
+            json.dump([controller, decision["id"], digest], receipt)
+    except FileExistsError:
+        return False
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("decision", "state", "last", "get", "capsule"):
+    for name in ("decision", "state", "last", "get", "capsule", "receive", "ack"):
         action = actions.add_parser(name)
         action.add_argument("log", type=Path)
+        if name in ("receive", "ack"):
+            action.add_argument("checkpoint")
+            action.add_argument("--controller", required=True)
+            if name == "receive":
+                action.add_argument("--timeout", type=int, choices=range(541), metavar="0..540", default=0)
+            else:
+                action.add_argument("--digest", required=True)
         if name == "capsule":
             action.add_argument("--status", type=Path, help="status.md with its own current-state block "
                                                            "(default: status.md beside the record)")
@@ -214,6 +260,21 @@ def main() -> int:
             action.add_argument("id", help="Decision id such as D12")
     args = parser.parse_args()
     try:
+        if args.action == "ack":
+            print("received" if ack(args.log, args.checkpoint, args.controller, args.digest) else "already received")
+            return 0
+        if args.action == "receive":
+            deadline = time.monotonic() + args.timeout
+            while True:
+                result = receive(args.log, args.checkpoint, args.controller)
+                if result:
+                    print(json.dumps(result, ensure_ascii=False))
+                    return 0
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    print("WAITING")
+                    return 2
+                time.sleep(min(2, remaining))
         if args.action == "capsule":
             print(capsule(args.log, args.status, args.max_lines), end="")
             return 0

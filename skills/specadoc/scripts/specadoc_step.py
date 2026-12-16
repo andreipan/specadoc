@@ -288,6 +288,10 @@ def observed_context(controller: str | None, context_tokens: int | None) -> tupl
 
 def dispatch(slug: str, task: str, root: str | None, controller: str | None = None,
              context_tokens: int | None = None, reopen: str | None = None) -> int:
+    runs = Path(resolve_root(root).path) / slug / "runs"
+    permit = runs / f"{task}-dispatch.json"
+    if permit.exists():
+        permit.unlink()
     context_tokens, context_source = observed_context(controller, context_tokens)
     guard = context_limits()["dispatch_guard"]
     if context_tokens is not None and context_tokens >= guard:
@@ -368,6 +372,8 @@ def dispatch(slug: str, task: str, root: str | None, controller: str | None = No
         if route and route["dispatch"] == "external":
             next_step = (f"start the worker: python3 {SCRIPTS / 'run_role.py'} start --role worker --controller-runtime "
                          f"{controller} --prompt-file {brief_path} --name {task}; wait on its run file, then accept")
+        from task_state import dispatch_identity
+        save(permit, dispatch_identity(brief_path, task))
     return emit(checked, "PASS", [], "", next_step)
 
 
@@ -1366,6 +1372,16 @@ def approve(slug: str, root: str | None, by: str, source: str, bindings: str | N
     gate = run_script("validate_change.py", slug, "--phase", "plan", *root_args(root))
     if gate.returncode:
         return emit(checked, "BLOCKED", [], tail(gate.stderr + gate.stdout), "fix the plan, then approve")
+    from task_brief import build_brief
+    errors = []
+    for task, _, _ in plan.blocks("Tasks", "T"):
+        try:
+            build_brief(change, task)
+        except (OSError, ValueError, RuntimeError) as exc:
+            errors.append(f"{task}: {exc}")
+    checked.append("all task briefs")
+    if errors:
+        return emit(checked, "BLOCKED", [], "; ".join(errors), "fix task briefs before approval")
     start, end = plan.sections["Plan approval"]
     body = plan.lines[start:end]
     current = next((m[1].strip() for line in body if (m := re.match(r"\*\*Bindings shown:\*\*\s*(.*)", line))), "")

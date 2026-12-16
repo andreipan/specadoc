@@ -15,7 +15,8 @@ Load only for `specadoc apply <slug>`.
    scope). `low` risk authorizes no architecture or compatibility decision.
 3. `specadoc_step.py dispatch <slug> T<n>` checks readiness, paths, commands,
    routing and a current design review (`design-gate.md`), then writes
-   baseline/brief; it runs no Verification. `preflight` is a dry check; retries
+   baseline/brief. Stop on any nonzero exit, BLOCKED or FAIL. Chain commands
+   with `&&` only. Never reuse a previous brief after a failed dispatch. Dispatch runs no Verification. `preflight` is a dry check; retries
    keep the first baseline. A controller task uses the same gates without a
    worker. One worker task at a time; serialize overlapping writers. Routed
    projects pass `--controller-runtime` or rely on `roles.controller.runtime`.

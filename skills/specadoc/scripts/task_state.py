@@ -165,3 +165,9 @@ def update_task(plan: Document, task: str, values: dict[str, str], *, complete: 
         rest = rest[1:]
     tail = [""] + rest if rest else []
     return "\n".join(plan.lines[:start] + block + tail).rstrip("\n") + "\n"
+
+
+def dispatch_identity(brief: Path, task: str) -> dict:
+    change = brief.parent.parent
+    files = [brief, brief.parent / f"{task}-baseline.json", change / "spec.md", change / "plan.md"]
+    return {path.name: digest(path) for path in files + [change / "design.md"] if path.is_file()}

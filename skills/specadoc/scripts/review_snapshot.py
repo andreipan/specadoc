@@ -302,6 +302,13 @@ def in_scope(path: str, patterns: list[str]) -> bool:
     return False
 
 
+def allows_change(path: str, kind: str, patterns: list[str], derived: list[str]) -> bool:
+    if "!" + path in patterns:
+        return kind == "removed"
+    ordinary = [pattern for pattern in patterns if not pattern.startswith("!")]
+    return in_scope(path, ordinary) or is_derived(path, ordinary, derived)
+
+
 def scope_violations(
     baseline: Manifest, current: Manifest, patterns: list[str], artifact_root: str,
     derived: list[str] | None = None, exempt: tuple[str, ...] = (),
@@ -315,7 +322,7 @@ def scope_violations(
                 continue
             if _under(path, artifact_root):
                 violations.append({"path": path, "change": kind, "reason": "artifact root is controller-owned"})
-            elif not in_scope(path, patterns) and not is_derived(path, patterns, derived or []):
+            elif not allows_change(path, kind, patterns, derived or []):
                 violations.append({"path": path, "change": kind, "reason": "outside the task's Files"})
     return violations
 
@@ -364,7 +371,7 @@ def attribute_violations(violations: list[dict[str, str]], scopes: dict[str, tup
     for item in violations:
         owner = next((task for task, (patterns, derived) in scopes.items()
                       if item["reason"] == "outside the task's Files"
-                      and (in_scope(item["path"], patterns) or is_derived(item["path"], patterns, derived))), None)
+                      and allows_change(item["path"], item["change"], patterns, derived)), None)
         if owner is None:
             kept.append(item)
         else:

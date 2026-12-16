@@ -293,6 +293,14 @@ def start(args: argparse.Namespace) -> int:
         "cwd": str(cwd), "binding": route, "controller_runtime": controller,
     }
     prompt_digest = hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+    task = re.fullmatch(r"(T\d+)-brief\.md", prompt_path.name)
+    if args.role == "worker" and task and (prompt_path.parent.parent / "plan.md").is_file():
+        from task_state import dispatch_identity
+        permit = prompt_path.with_name(f"{task[1]}-dispatch.json")
+        identity = dispatch_identity(prompt_path, task[1])
+        if (not permit.is_file() or f"{task[1]}-baseline.json" not in identity
+                or json.loads(permit.read_text()) != identity):
+            raise RunError("missing or stale dispatch; stop and inspect dispatch before starting a worker")
     command = build_command(args.runtime, args.role, args.model, args.effort, cwd, paths["result"].resolve())
     if args.dry_run:
         print(json.dumps(command))

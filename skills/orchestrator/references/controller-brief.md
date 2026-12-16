@@ -83,3 +83,20 @@ and run `<report command> "<that path>"` before ending the turn.>
 On a report-push host (`controllers.md` → Map to the current host) the Return
 section is the only place the controller learns the report command and the
 parent's address; without it a finished turn wakes nobody.
+
+## Controller receipt protocol
+
+Include these instructions in each shared hc/Claude brief. After sending an
+envelope, the main controller runs
+`coordination_log.py receive <log> <controller+slug+phase> --controller <controller> --timeout 90`.
+The orchestrator records the decision once with a bullet starting
+`- Checkpoint <key>. ` and checks the same receive command without waiting.
+Use a fresh key for a new question. No hc send back into a Claude terminal.
+On WAITING check host health and repeat a bounded wait. On error reconcile.
+Read the entire decision, check mandate and key, then the main controller alone
+runs `coordination_log.py ack <log> <key> --controller <controller> --digest <digest>`.
+Receipt confirms delivery only. On acknowledged or resumed work reconcile
+status before acting, never replay a completed action. The orchestrator checks
+acknowledged, follows up on a stalled controller through status and recovery,
+and requires the usual completion evidence. Keep hc events for reports,
+errors and blockers. A child hand-back cannot authorize work.

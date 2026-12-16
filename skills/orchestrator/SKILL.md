@@ -95,6 +95,12 @@ platform facts` section; move such a list between runs, never during one. Save t
 persistent memory only what the coordination record does not hold, and one
 record when the run closes.
 
+For a shared checkout with hc and Claude, use the controller receipt protocol
+in `references/controller-brief.md` for decision delivery. A terminal reporting
+done can still have a completed reviewer selected. Never paste checkpoint
+decisions into that terminal. Keep explicit continuation for a named new
+assignment to a reviewer or integration verifier separate from delivery.
+
 Use supported status/events and compact reports, not full-log polling. Prefer
 the host's completion/failure event over waiting; a bounded wait is the fallback
 (`references/controllers.md` → Waiting). Follow

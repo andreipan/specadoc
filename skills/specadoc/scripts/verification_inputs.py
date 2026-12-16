@@ -18,7 +18,9 @@ def patterns(field: str) -> list[str]:
     if invalid:
         raise ValueError("expected backticked paths: " + ", ".join(invalid))
     for value in paths:
-        path = Path(value)
+        if value.startswith("!") and (len(value) == 1 or any(c in value for c in "*?")):
+            raise ValueError(f"expected a literal deletion path: {value}")
+        path = Path(value.removeprefix("!"))
         if path.is_absolute() or ".." in path.parts or ".git" in path.parts or "\\" in value:
             raise ValueError(f"unsafe verification path: {value}")
         if not path.resolve().is_relative_to(Path.cwd().resolve()):
@@ -35,7 +37,7 @@ def owned_digests(fields: dict[str, str]) -> dict[str, str]:
     from review_snapshot import LOCKFILES, is_derived, _listed_files
     primary = patterns(fields.get("Files", ""))
     derived = patterns(fields.get("Derived files", ""))
-    result = files_field_digests(path_field(primary + derived), repository_only=True)
+    result = files_field_digests(path_field([p.removeprefix("!") for p in primary] + derived), repository_only=True)
     candidates = set(_listed_files(Path.cwd()))
     # Include absent implicit lockfiles too, so their later creation invalidates reuse.
     for value in list(result):

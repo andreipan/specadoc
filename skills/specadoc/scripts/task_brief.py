@@ -105,7 +105,10 @@ def build_brief(change: Path, task_id: str) -> str:
         raise BriefError(f"{task_id}: Requirements names no requirement")
     # Include explicit transitive references, not the entire specification.
     for requirement in requirements:
-        for related in ids_in("\n".join(_block(spec, "Requirements", "R", requirement)), "R"):
+        body = "\n".join(_block(spec, "Requirements", "R", requirement))
+        # Only an explicitly qualified decision is external. Preserve the original prose.
+        local = re.sub(r"\bR\d+\b(?=\s+of\s+(?:the\s+)?decisions\b)", "", body)
+        for related in ids_in(local, "R"):
             if related not in requirements:
                 requirements.append(related)
     coverage = _coverage(spec)
