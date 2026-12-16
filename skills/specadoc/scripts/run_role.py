@@ -262,6 +262,31 @@ def _paths(out_dir: Path, name: str, role: str) -> dict[str, Path]:
     }
 
 
+def worker_claim(brief: Path, task: str):
+    baseline = json.loads(brief.with_name(f"{task}-baseline.json").read_text())
+    attempt = 1 + len(baseline.get("attempts", []))
+    return brief.with_name(f"{task}-a{attempt}.worker.claim")
+
+
+def existing_worker(brief: Path, task: str):
+    claim = worker_claim(brief, task)
+    if claim.exists():
+        record = Path(json.loads(claim.read_text())["record"])
+        if not record.is_file():
+            raise ValueError(f"incomplete worker reservation: {claim}; reconcile before retry")
+        return record
+    # Adopt a legacy named run in runs/ only with a matching prompt.
+    matches = []
+    for path in brief.parent.glob("*.worker.run.json"):
+        data = json.loads(path.read_text())
+        if (data.get("prompt_file") == str(brief.resolve())
+                and data.get("prompt_sha256") == hashlib.sha256(brief.read_bytes()).hexdigest()):
+            matches.append(path.resolve())
+    if len(matches) > 1:
+        raise ValueError("ambiguous worker records; reconcile before retry")
+    return matches[0] if matches else None
+
+
 @_locked_action
 def start(args: argparse.Namespace) -> int:
     cwd = Path(args.cwd).resolve()
@@ -293,6 +318,7 @@ def start(args: argparse.Namespace) -> int:
         "cwd": str(cwd), "binding": route, "controller_runtime": controller,
     }
     prompt_digest = hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+    claim = None
     task = re.fullmatch(r"(T\d+)-brief\.md", prompt_path.name)
     if args.role == "worker" and task and (
             (prompt_path.parent.parent / "plan.md").is_file()
@@ -303,6 +329,10 @@ def start(args: argparse.Namespace) -> int:
         if (not permit.is_file() or f"{task[1]}-baseline.json" not in identity
                 or json.loads(permit.read_text()) != identity):
             raise RunError("missing or stale dispatch; stop and inspect dispatch before starting a worker")
+        claim = worker_claim(prompt_path, task[1])
+        existing_path = existing_worker(prompt_path, task[1])
+        if existing_path and existing_path != paths["run"].resolve():
+            raise RunError(f"attempt already has a worker: {existing_path}; resume it")
     command = build_command(args.runtime, args.role, args.model, args.effort, cwd, paths["result"].resolve())
     if args.dry_run:
         print(json.dumps(command))
@@ -330,6 +360,10 @@ def start(args: argparse.Namespace) -> int:
         ensure_runs(out_dir)
     else:
         out_dir.mkdir(parents=True, exist_ok=True)
+    if claim:
+        # Atomic across different --name and --out-dir values, even after interruption.
+        with claim.open("x") as handle:
+            json.dump({"record": str(paths["run"].resolve())}, handle)
     # Reserve the name exclusively before launching. A concurrent dispatch or a
     # failed launch must never overwrite a run (including a partially written one).
     try:

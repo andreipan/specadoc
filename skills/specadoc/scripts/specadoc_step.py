@@ -2336,7 +2336,7 @@ def execute(args):
     """Compose the existing gates. A resumed run never re-dispatches its brief."""
     import contextlib
     import io
-    from run_role import STILL_RUNNING
+    from run_role import STILL_RUNNING, existing_worker
     slug, task, controller = args.change_slug, args.task, args.controller_runtime
     change = Path(resolve_root(args.root).path) / slug
     runs = change / "runs"
@@ -2364,6 +2364,8 @@ def execute(args):
     name = task if attempt == 1 else f"{task}-a{attempt}"
     record = runs / f"{name}.worker.run.json"
     brief = runs / f"{task}-brief.md"
+    if baseline.is_file():
+        record = existing_worker(brief, task) or record
 
     def finish(code, status, **fields):
         print(json.dumps(dict(status=status, run=str(record), **fields), ensure_ascii=False))
@@ -2381,7 +2383,8 @@ def execute(args):
         if started.returncode:
             return finish(started.returncode, "BLOCKED", reason=started.stderr or started.stdout)
     current = json.loads(record.read_text())
-    if (current.get("binding") != route or current.get("prompt_sha256") != digest(brief)
+    if (current.get("role") != "worker" or current.get("prompt_file") != str(brief.resolve())
+            or current.get("binding") != route or current.get("prompt_sha256") != digest(brief)
             or not baseline.is_file() or current.get("cwd") != str(Path.cwd())):
         raise ValueError("conflicting worker record; inspect before continuing")
     command = [sys.executable, "-B", str(SCRIPTS / "run_role.py"), "wait", str(record),

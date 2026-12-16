@@ -50,3 +50,21 @@ class ExecuteTest(unittest.TestCase):
         run = self.execute()
         self.assertNotEqual(0,run.returncode)
         self.assertEqual("NEEDS_CONTEXT",json.loads(run.stdout)["status"])
+
+    def test_resume_custom_name_and_output_directory(self):
+        (self.repo/".gitignore").write_text("count\n")
+        import subprocess
+        import sys
+        from test_specadoc_step import SCRIPTS
+        self.assertEqual(0, self.run_step("dispatch","demo","T1","--controller-runtime","claude").returncode)
+        with patch.dict(os.environ, PATH=str(self.repo)+os.pathsep+os.environ["PATH"],
+                        CODEX_HOME=str(self.repo), FAKE_RESULT=json.dumps(self.result)):
+            started = subprocess.run([sys.executable,str(SCRIPTS/"run_role.py"),"start",
+                "--role","worker","--controller-runtime","claude","--name","manual",
+                "--out-dir",str(self.change/"runs/custom"),
+                "--prompt-file",str(self.change/"runs/T1-brief.md")],cwd=self.repo,capture_output=True)
+            self.assertEqual(0,started.returncode,started.stderr)
+        run = self.execute()
+        self.assertEqual(0,run.returncode,run.stdout)
+        self.assertEqual("start\n",(self.repo/"count").read_text())
+        self.assertIn("manual.worker.run.json", json.loads(run.stdout)["run"])
