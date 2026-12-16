@@ -13,7 +13,12 @@ Load only for `specadoc apply <slug>`.
    `Interfaces`, `Depends on` and `Test context`; `Files` cover code and tests,
    `Derived files` generated or wiring paths (a lockfile whose manifest is in
    scope). `low` risk authorizes no architecture or compatibility decision.
-3. `specadoc_step.py dispatch <slug> T<n>` checks readiness, paths, commands,
+3. For an approved external worker use
+   `specadoc_step.py execute <slug> T<n> --controller-runtime <runtime>`
+   after checking permissions. Repeat the same command after WAITING or interruption.
+   Stop on error, concerns, BLOCKED or NEEDS_CONTEXT. Inspect evidence and retain
+   control of report and acceptance. Use native dispatch for native roles.
+   `specadoc_step.py dispatch <slug> T<n>` checks readiness, paths, commands,
    routing and a current design review (`design-gate.md`), then writes
    baseline/brief. Stop on any nonzero exit, BLOCKED or FAIL. Chain commands
    with `&&` only. Never reuse a previous brief after a failed dispatch. Dispatch runs no Verification. `preflight` is a dry check; retries

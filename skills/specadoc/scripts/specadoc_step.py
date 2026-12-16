@@ -2253,6 +2253,82 @@ def wait_tidy(slug: str, runs: Path, timeout: float, interval: float) -> int:
                 "read any sub-agent reply that arrived, then wait again or inspect the worker")
 
 
+def execute(args):
+    """Compose the existing gates. A resumed run never re-dispatches its brief."""
+    import contextlib
+    import io
+    from run_role import STILL_RUNNING
+    slug, task, controller = args.change_slug, args.task, args.controller_runtime
+    change = Path(resolve_root(args.root).path) / slug
+    runs = change / "runs"
+    plan = Document(change / "plan.md", "plan.md")
+    if task_block(plan, task)[2].get("Owner", "").lower() != "worker":
+        raise ValueError("controller task: use dispatch")
+    route = role_route("worker", controller)
+    if not route or route["dispatch"] != "external":
+        raise ValueError("use dispatch and the native role mechanism")
+    binding = f"worker {route['runtime']}/{route['model']}/{route['effort']}"
+    shown = next((line.split("**Bindings shown:**", 1)[1] for _, line in plan.body("Plan approval")
+                  if line.startswith("**Bindings shown:**")), "")
+    if binding not in re.split(r"\s*[,;]\s*", shown.strip()) or approval_error(plan) or approval_drift(change):
+        raise ValueError("worker binding or approval changed; obtain approval before execution")
+    baseline = runs / f"{task}-baseline.json"
+    previous = json.loads(baseline.read_text()) if baseline.exists() else {}
+    if previous.get("state") in SETTLED_STATES:
+        raise ValueError("task already settled")
+    attempt = len(previous.get("attempts", [])) + 1
+    name = task if attempt == 1 else f"{task}-a{attempt}"
+    record = runs / f"{name}.worker.run.json"
+    brief = runs / f"{task}-brief.md"
+
+    def finish(code, status, **fields):
+        print(json.dumps(dict(status=status, run=str(record), **fields), ensure_ascii=False))
+        return code
+
+    if not record.exists():
+        if (runs / f"{task}-report.md").exists():
+            raise ValueError("report already exists; reconcile before dispatch")
+        with contextlib.redirect_stdout(io.StringIO()) as checks:
+            code = dispatch(slug, task, args.root, controller, args.context_tokens)
+        if code:
+            return finish(code, "BLOCKED", reason=checks.getvalue())
+        started = run_script("run_role.py", "start", "--role", "worker", "--controller-runtime", controller,
+                             "--prompt-file", str(brief), "--name", name)
+        if started.returncode:
+            return finish(started.returncode, "BLOCKED", reason=started.stderr or started.stdout)
+    current = json.loads(record.read_text())
+    if (current.get("binding") != route or current.get("prompt_sha256") != digest(brief)
+            or not baseline.is_file() or current.get("cwd") != str(Path.cwd())):
+        raise ValueError("conflicting worker record; inspect before continuing")
+    waited = run_script("run_role.py", "wait", str(record), "--follow", "--timeout", str(args.timeout),
+                        "--shell-budget", str(args.shell_budget))
+    if waited.returncode:
+        reason = waited.stderr + waited.stdout
+        waiting = waited.returncode == STILL_RUNNING and "no-progress" not in reason
+        return finish(waited.returncode, "WAITING" if waiting else "BLOCKED", reason=reason)
+    result = run_script("run_role.py", "result", str(record))
+    if result.returncode:
+        error = runs / f"{name}.worker.error.txt"
+        error.write_text(result.stderr + result.stdout)
+        return finish(result.returncode, "ERROR", reason=tail(error.read_text()), evidence=str(error))
+    payload = json.loads(result.stdout)["result"]
+    full = Path(current["result"])
+    if json.loads(full.read_text()) != payload:
+        raise ValueError("worker result and stored evidence disagree")
+    report = runs / f"{task}-report.md"
+    if report.exists():
+        from run_role import _parse_json_text
+        if _parse_json_text(report.read_text()) != payload:
+            raise ValueError("worker report differs from the returned result")
+    state = payload["status"]
+    return finish(0 if state == "DONE" else 2, state, files=payload["files_changed"],
+                  tests=payload["tests"], findings=payload["concerns"], summary=payload["summary"],
+                  checks=verification_commands(slug, task, args.root),
+                  unchecked=["controller verification and acceptance"] + ([] if report.exists() else ["report"]),
+                  evidence=[str(full), str(report)] if report.exists() else [str(full)],
+                  next="inspect evidence; reconcile report and decide whether to accept")
+
+
 def reading(phase):
     required = [Path(name) for name in ("HARNESS.md", "HARNESS.local.md", "AGENTS.md", "CLAUDE.md")
                 if Path(name).is_file()]
@@ -2315,6 +2391,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", help="Artifact root (default: resolved, see specadoc_root.py)")
     steps = parser.add_subparsers(dest="step", required=True)
+    from run_role import _nonnegative, _positive
+    execute_step = steps.add_parser("execute")
+    execute_step.add_argument("change_slug")
+    execute_step.add_argument("task")
+    execute_step.add_argument("--context-tokens", type=int)
+    execute_step.add_argument("--timeout", type=_nonnegative, default=120)
+    execute_step.add_argument("--shell-budget", type=_positive, default=120)
     boot = steps.add_parser("bootstrap")
     boot.add_argument("change_slug")
     boot.add_argument("--phase", choices=("propose", "apply"), required=True)
@@ -2508,16 +2591,18 @@ def record_session(args: argparse.Namespace) -> None:
 
 def main() -> int:
     args = build_parser().parse_args()
-    if args.step in ("preflight", "dispatch", "accept", "amend", "manifest", "external-result", "report",
+    if args.step in ("execute", "preflight", "dispatch", "accept", "amend", "manifest", "external-result", "report",
                      "deviation") and not re.fullmatch(r"T\d+", args.task):
         print("error: task must look like T<n>", file=sys.stderr)
         return 2
     try:
-        if args.step in ("bootstrap", "preflight", "dispatch", "pre-review", "design-brief", "design-review", "status"):
+        if args.step in ("execute", "bootstrap", "preflight", "dispatch", "pre-review", "design-brief", "design-review", "status"):
             args.controller_runtime = default_controller(args.controller_runtime)
         if args.step == "bootstrap":
             return bootstrap(args)
         record_session(args)
+        if args.step == "execute":
+            return execute(args)
         if args.step == "preflight":
             return preflight(args.change_slug, args.task, args.root, args.controller_runtime)
         if args.step == "manifest":
@@ -2592,6 +2677,9 @@ def main() -> int:
                           review_type=args.review_type, reason=args.reason, decision=args.review_decision,
                           record_round=not args.dry_run, withdraw=args.withdraw)
     except (OSError, ValueError, KeyError, TypeError) as exc:
+        if args.step in ("execute", "bootstrap"):
+            print(json.dumps({"status": "BLOCKED", "reason": str(exc)}))
+            return 2
         return emit([args.step], "BLOCKED", [], str(exc), "inspect the plan and handoff files, then retry")
 
 
