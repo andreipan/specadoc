@@ -5,6 +5,14 @@ Load this before sending a controller its first brief. Runs 3.7 and 3.8 sent
 words together ("idle186k", "hashes2integrationfiles"); controllers had to
 decode them, and every message stays in their context for the whole session.
 
+Generate the step packet with
+`scripts/controller.py brief <record> <step> <slug> --mandate D1 --source <step-file> --facts <known-facts> --report '<host report command>'`.
+Add each applicable `--contract <path>`, `--dependency <step>` and
+`--decision D2` including cross-step rulings and research resolutions.
+Check automatic title matches and completeness against the mandate before
+sending the file. Require bootstrap with this packet and full standing rules.
+For shared hc/Claude checkpoints require the receipt protocol below.
+
 Rules:
 
 - Standing constraints live once in the coordination `brief.md`: forbidden

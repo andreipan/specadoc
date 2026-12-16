@@ -1,0 +1,85 @@
+"""Prepare an orchestrator transition or a controller's step-specific input."""
+import argparse
+import json
+import re
+from pathlib import Path
+
+from coordination_log import capsule, entries
+
+
+def transition(log, tokens, short=False, controllers=None, stack=None, action=None):
+    if tokens < 0:
+        raise ValueError("report the observed context")
+    if short or tokens < 150000:
+        return {"action": "continue", "tokens": tokens}
+    if not (controllers and stack and action):
+        raise ValueError("successor needs --controllers, --stack and --next")
+    return {"action": "successor", "tokens": tokens, "brief": capsule(log),
+            "controllers": controllers, "stack": stack, "next": action,
+            "measurement": "Include successor startup and reload in the same step."}
+
+
+def prepare(log, step, slug, mandate, decisions, dependencies, facts, contracts, source, report):
+    directory = log.parent
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", step):
+        raise ValueError("invalid step")
+    standing = directory / "brief.md"
+    research = directory / "research" / (step + ".md")
+    for path in [standing, facts, source, *contracts]:
+        if not path.is_file():
+            raise ValueError(f"missing input {path}")
+    rows = entries(log)
+    index = dict(rows)
+    if len(index) != len(rows):
+        raise ValueError("duplicate decision number")
+    selected = dict.fromkeys([mandate, *decisions])
+    for key, body in rows:
+        if re.search(r"(?<![\w.])" + re.escape(step) + r"(?![\w.])", body.splitlines()[0]):
+            selected[key] = None
+    missing = selected.keys() - index.keys()
+    if missing:
+        raise ValueError(f"unknown decisions: {sorted(missing)}")
+    refs = Path(__file__).resolve().parents[1] / "references"
+    return dict(step=step, slug=slug, standing=str(standing), mandate=mandate, record=str(log),
+                decisions={key: index[key] for key in selected}, source=str(source),
+                known_facts=str(facts), contracts=list(map(str, contracts)), dependencies=dependencies,
+                research=str(research) if research.exists() else None,
+                authority="Read standing constraints and mandate in full. Escalate conflicts, new scope "
+                          "and decisions outside the mandate before acting.",
+                envelope=str(refs / "controllers.md") + "#Report and decision envelope",
+                report=report, checkpoints=str(refs / "controller-brief.md") + "#Controller receipt protocol",
+                next=f"specadoc_step.py bootstrap {slug} --phase propose --brief <this file>")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    entry = commands.add_parser("context")
+    entry.add_argument("log", type=Path)
+    entry.add_argument("--tokens", type=int, required=True)
+    entry.add_argument("--short", action="store_true")
+    for name in ("controllers", "stack", "next"):
+        entry.add_argument("--" + name)
+    brief = commands.add_parser("brief")
+    brief.add_argument("log", type=Path)
+    brief.add_argument("step")
+    brief.add_argument("slug")
+    for field in ("mandate", "report", "facts", "source"):
+        brief.add_argument("--" + field, required=True, type=Path if field in ("facts", "source") else str)
+    brief.add_argument("--decision", action="append", default=[])
+    brief.add_argument("--dependency", action="append", default=[])
+    brief.add_argument("--contract", action="append", default=[], type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "context":
+            data = transition(args.log, args.tokens, args.short, args.controllers, args.stack, args.next)
+        else:
+            data = prepare(args.log, args.step, args.slug, args.mandate, args.decision, args.dependency,
+                           args.facts, args.contract, args.source, args.report)
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

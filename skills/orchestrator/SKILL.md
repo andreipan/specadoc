@@ -10,6 +10,12 @@ their local lifecycle, architecture, bounded workers, verification, and review.
 This skill is not another Specadoc lifecycle above them and does not require
 Foreman inside them. For one local change, prefer one ordinary controller.
 
+Before a large run and at each step boundary check observed context with
+`scripts/controller.py context <record> --tokens <count>`. At 150k or more
+supply `--controllers`, `--stack` and `--next`, update current state and pass
+only the returned brief and state to the successor per host notes. Include its
+startup in measurements. Keep short clarifications in this session (`--short`).
+
 ## Establish the mandate
 
 1. Find the existing coordination record for this repository or roadmap first
