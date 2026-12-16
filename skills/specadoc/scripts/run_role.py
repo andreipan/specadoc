@@ -748,16 +748,30 @@ def _usage(record: dict[str, Any]) -> dict[str, int]:
         except json.JSONDecodeError:
             continue
     total: dict[str, int] = {}
+    from collect_tokens import Execution, Tools
+    sample = Execution(record["runtime"], "worker")
+    tools = Tools(sample)
     for event in events:
         if not isinstance(event, dict):
             continue
         if record["runtime"] == "opencode":
+            if event.get("sessionID"):
+                record.setdefault("session_id", event["sessionID"])
+            if event.get("type") == "tool_use":
+                tool = event.get("part") or {}
+                state = tool.get("state") or {}
+                tools.call(0, tool.get("tool", ""), state.get("input"), sample.requests)
+                tools.result(0, state.get("output", state.get("content", "")))
             part = event.get("part")
             usage = part.get("tokens") if isinstance(part, dict) else None
         else:
             usage = event.get("usage")
         if isinstance(usage, dict):
+            sample.requests += 1
             _add_usage(total, usage)
+    if record["runtime"] == "opencode":
+        record.update(requests=sample.requests, tool_result_bytes=sample.tool_result_bytes,
+                      repeated_reads=sample.repeated_reads)
     return total
 
 

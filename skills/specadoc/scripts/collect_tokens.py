@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import hashlib
 import json
 import os
 import re
@@ -61,6 +62,10 @@ class Execution:
     output: int = 0
     reasoning: int = 0
     requests: int = 0
+    session_id: str = ""
+    bootstrap_requests: int | None = None
+    tool_result_bytes: int | None = None
+    repeated_reads: int | None = None
     cost: float | None = None
     notes: list[str] = field(default_factory=list)
 
@@ -97,11 +102,38 @@ def _moment(value: object) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
+class Tools:
+    """Compare exact read inputs and returned bytes within an execution."""
+    def __init__(self, execution):
+        self.run = execution
+        self.calls = {}
+        self.reads = set()
+        execution.tool_result_bytes = execution.repeated_reads = 0
+
+    def call(self, key, name, args, request):
+        self.calls[key] = (name, args)
+        if self.run.bootstrap_requests is None and (
+                (name.lower() in {"agent", "task"} and "scout" in str(args).lower())
+                or (name.lower() in {"bash", "shell"} and re.search(
+                    r"run_role\.py start .*--role[ =]scout\b", str(args)))):
+            self.run.bootstrap_requests = request
+
+    def result(self, key, content):
+        name, args = self.calls.pop(key, ("", {}))
+        raw = (content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)).encode()
+        self.run.tool_result_bytes += len(raw)
+        if name.lower() in {"read", "read_file", "readfile", "cat"}:
+            identity = (json.dumps(args, sort_keys=True), hashlib.sha256(raw).digest())
+            self.run.repeated_reads += int(identity in self.reads)
+            self.reads.add(identity)
+
+
 def _claude_scan(path: Path, execution: Execution, window: Window = (None, None)) -> bool:
     """One API response is written as several lines, one per content block, each
     carrying the same usage. Deduplicating on requestId is mandatory. A window
     keeps only responses timestamped inside [since, until)."""
     since, until = window
+    tools = Tools(execution)
     requests: dict[str, dict[str, int]] = {}
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -112,13 +144,24 @@ def _claude_scan(path: Path, execution: Execution, window: Window = (None, None)
                 record = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if record.get("type") != "assistant":
+            if record.get("type") not in {"assistant", "user"}:
                 continue
             if since is not None or until is not None:
                 moment = _moment(record.get("timestamp"))
                 if moment is not None and ((since is not None and moment < since)
                                            or (until is not None and moment >= until)):
                     continue
+            blocks = (record.get("message") or {}).get("content", [])
+            for block in blocks if isinstance(blocks, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_use":
+                    tools.call(block.get("id"), block.get("name", ""), block.get("input"),
+                               len(requests) + int(record.get("requestId") not in requests))
+                elif block.get("type") == "tool_result":
+                    tools.result(block.get("tool_use_id"), block.get("content", ""))
+            if record["type"] != "assistant":
+                continue
             if not execution.directory:
                 execution.directory = record.get("cwd", "")
             request_id = record.get("requestId")
@@ -327,6 +370,19 @@ def collect_opencode(directory: str, db_path: Path,
             reasoning=treason or 0,
             cost=cost or None,
         ))
+    if {"session_message", "session_part"} <= tables:
+        with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
+            for run in executions:
+                tools = Tools(run)
+                for ident, in db.execute("SELECT id FROM session_message WHERE session_id=? "
+                                         "AND type='assistant' ORDER BY seq", (run.execution_id,)):
+                    run.requests += 1
+                    for data, in db.execute("SELECT data FROM session_part WHERE message_id=? "
+                                            "AND type='tool' ORDER BY ordinal", (ident,)):
+                        part = json.loads(data)
+                        state = part.get("state", {})
+                        tools.call(ident, part.get("name", ""), state.get("input"), run.requests)
+                        tools.result(ident, state.get("content", ""))
     return executions
 
 
@@ -385,7 +441,17 @@ def collect_external_runs(sources: list[Path]) -> list[Execution]:
                 role=record.get("role") or "subagent", parent=record.get("parent_id") or "external",
                 directory=record.get("cwd", ""),
             )
+            execution.session_id = record.get("session_id") or ""
+            execution.requests = record.get("requests", 0)
+            execution.tool_result_bytes = record.get("tool_result_bytes")
+            execution.repeated_reads = record.get("repeated_reads")
             if runtime == "opencode":
+                # Old records may only have the session id in the retained log tail.
+                if not execution.session_id and record.get("log") and run_path("log").is_file():
+                    session = re.search(r'"sessionID"\s*:\s*"(ses_\w+)"',
+                                        run_path("log").read_text(errors="replace"))
+                    if session:
+                        execution.session_id = session[1]
                 # OpenCode input is already uncached, just like native DB counters.
                 execution.uncached_input = usage["input"]
                 execution.cached_input = usage.get("cache.read", 0)
@@ -491,6 +557,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", help="Artifact root relative to the current repository (default: resolved, see specadoc_root.py)")
     parser.add_argument("--project", default=str(Path.cwd()),
                         help="warn about executions recorded outside this directory")
+    parser.add_argument("--metrics", type=Path, help="local per-step JSON report")
+    parser.add_argument("--events", type=Path, help="step events JSONL from the orchestrator")
     parser.add_argument("--append", action="store_true",
                         help="write the rows into the change's evidence block")
     return parser
@@ -634,8 +702,47 @@ def _collect(args: argparse.Namespace) -> list[Execution]:
         paths = [Path(source) for source in args.sources]
         executions = (collect_claude(paths, windows) if args.harness == "claude"
                        else collect_codex(paths))
-    executions.extend(collect_external_runs(args.external_run))
-    return executions
+    return merge_runs(executions, collect_external_runs(args.external_run))
+
+
+def merge_runs(native, external):
+    by_id = {}
+    for run in [*native, *external]:
+        by_id[run.harness, run.session_id or run.execution_id] = run
+    return list(by_id.values())
+
+
+def metrics(executions, events):
+    groups = {}
+    for e in executions:
+        key = e.harness + ("/worker" if e.execution_id.startswith("external:") else "/native")
+        groups.setdefault(key, []).append(e)
+    result = {}
+    for key, runs in groups.items():
+        def total(field):
+            values = [getattr(e, field) for e in runs]
+            return sum(values) if None not in values else None
+        roots = [e for e in runs if e.parent == "-"]
+        result[key] = dict(unique=total("unique"), read=total("read"),
+                           requests=total("requests") if all(e.requests for e in runs) else None,
+                           controller_requests=sum(e.requests for e in roots) or None,
+                           bootstrap_requests=next((e.bootstrap_requests for e in roots
+                                                    if e.bootstrap_requests is not None), None),
+                           tool_result_bytes=total("tool_result_bytes"), repeated_reads=total("repeated_reads"))
+    counts = {name: 0 for name in ("handoff", "message", "timeout", "redundant", "review", "rework")}
+    start = end = None
+    if events and events.is_file():
+        for line in events.read_text().splitlines():
+            event = json.loads(line)
+            kind = event["kind"]
+            if kind in counts:
+                counts[kind] += 1
+            if kind == "start" and start is None:
+                start = event["time"]
+            if kind == "accepted":
+                end = event["time"]
+    return dict(environments=result, events=counts if events and events.exists() else None,
+                wall_seconds=end-start if end is not None and start is not None else None)
 
 
 def main() -> int:
@@ -675,6 +782,14 @@ def main() -> int:
     for row in rows:
         print(row)
 
+    if args.metrics or args.append:
+        output = args.metrics or (Path(resolve_root(args.root).path) / args.change_slug /
+                                  "runs" / f"metrics-{args.mode}-{args.harness}.json")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        report = metrics(executions, args.events)
+        report.update(change=args.change_slug, mode=args.mode, collected_at=collected_at,
+                      final=args.final)
+        output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if args.append:
         try:
             choice = resolve_root(args.root)
