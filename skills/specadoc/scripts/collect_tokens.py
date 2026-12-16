@@ -319,7 +319,7 @@ order by time_created
 
 
 def collect_opencode(directory: str, db_path: Path,
-                     root_sessions: list[str] | None = None) -> list[Execution]:
+                     root_sessions: list[str] | None = None, window: Window = (None, None)) -> list[Execution]:
     if not db_path.is_file():
         raise SystemExit(f"error: no opencode database at {db_path}")
     connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -327,6 +327,7 @@ def collect_opencode(directory: str, db_path: Path,
         tables = {row[0] for row in connection.execute(
             "select name from sqlite_master where type='table'")}
         rows_by_id = {}
+        lifetimes = {}
         # The V2 snapshot replaces, rather than adds to, its legacy copy.
         for table in ("session", "session_v2"):
             if table in tables:
@@ -336,6 +337,12 @@ def collect_opencode(directory: str, db_path: Path,
                 for row in connection.execute(OPENCODE_QUERY.format(
                         table=table, authoritative=authoritative), (directory,)):
                     rows_by_id[row[0]] = row
+                if window != (None, None) and "time_updated" in {
+                        col[1] for col in connection.execute(f"pragma table_info({table})")}:
+                    for ident, created, updated in connection.execute(
+                            f"select id, time_created, time_updated from {table} where directory = ?", (directory,)):
+                        if ident in rows_by_id:
+                            lifetimes[ident] = (created, updated)
         if not tables.intersection({"session", "session_v2"}):
             raise SystemExit("error: no supported OpenCode session table")
     finally:
@@ -354,6 +361,15 @@ def collect_opencode(directory: str, db_path: Path,
     else:
         print("warning: no --session filter; counting all sessions in the directory", file=sys.stderr)
 
+    if window != (None, None):
+        start, end = [t.timestamp() * 1000 if t else None for t in window]
+        for ident in list(rows_by_id):
+            created, updated = lifetimes.get(ident, (None, None))
+            if (created is None or updated is None or (start is not None and created < start)
+                    or (end is not None and updated >= end)):
+                print(f"warning: session {ident} is not contained in the step; skipping whole-session totals",
+                      file=sys.stderr)
+                del rows_by_id[ident]
     executions = []
     for (session_id, parent_id, agent, sess_dir, tin, tout, treason,
          tcache_read, tcache_write, cost) in rows_by_id.values():
@@ -694,7 +710,7 @@ def _collect(args: argparse.Namespace) -> list[Execution]:
     if args.harness == "opencode":
         if not args.directory and not args.external_run:
             raise SystemExit("error: --harness opencode requires --directory")
-        executions = (collect_opencode(args.directory, args.db, args.session)
+        executions = (collect_opencode(args.directory, args.db, args.session, event_window(getattr(args, "events", None)))
                       if args.directory else [])
     else:
         if not args.sources and not args.external_run and args.harness == "claude":

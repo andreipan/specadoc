@@ -1,5 +1,7 @@
 """Record one step's host observations and update its local report without a model call."""
 import argparse
+import contextlib
+import io
 import fcntl
 import json
 from pathlib import Path
@@ -73,15 +75,24 @@ def step_report(events, change, sessions, transcripts, terminal=None):
     end = next(row["time"] for row in rows if row["kind"] == "accepted")
     window = counters.event_window(events)
     native = counters.collect_claude(transcripts, {p: window for p in transcripts})
+    missing_sessions = False
     if sessions:
-        native += counters.collect_opencode(str(Path.cwd()), counters.OPENCODE_DB, sessions)
+        if counters.OPENCODE_DB.is_file():
+            with contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+                observed = counters.collect_opencode(str(Path.cwd()), counters.OPENCODE_DB, sessions, window)
+            native += observed
+            missing_sessions = bool(diagnostics.getvalue())
+            if missing_sessions:
+                sys.stderr.write(diagnostics.getvalue())
+        else:
+            missing_sessions = True
     records = set(runs.glob("*.worker.run.json"))
     for claim in runs.glob("*.worker.claim"):
         records.add(Path(json.loads(claim.read_text())["record"]))
     external = counters.collect_external_runs(sorted(records))
     report = counters.metrics(counters.merge_runs(native, external), events)
     report["change"] = change.name
-    report["incomplete"] = (not native or len(external) < len({r.resolve() for r in records})
+    report["incomplete"] = (missing_sessions or not native or len(external) < len({r.resolve() for r in records})
                             or any(not p.is_file() for p in transcripts))
     if (change / "plan.md").exists():
         plan = Document(change / "plan.md", "plan.md")
