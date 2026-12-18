@@ -81,6 +81,33 @@ class ApplyEfficiencyTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertEqual('2', self.change.joinpath('runs/T1-count.log').read_text())
 
+    def test_ignored_cache_inside_directory_input_does_not_block_accept(self):
+        # A linter regenerates its git-ignored cache inside the config directory on every run.
+        self.repo.joinpath('.gitignore').write_text('conf/.generated/\n.env.testing\n')
+        self.repo.joinpath('conf').mkdir()
+        self.repo.joinpath('conf/rules.conf').write_text('strict=true')
+        self.repo.joinpath('.env.testing').write_text('DB=a')
+        self.plan.write_text(PLAN.replace('- **Files:** `label.py`, `check_label.py`',
+            '- **Files:** `label.py`, `check_label.py`\n'
+            '- **Verification inputs:** `conf/`, `.env.testing`', 1))
+        self.repo.joinpath('check_label.py').write_text(
+            'import time\nfrom pathlib import Path\n'
+            'Path("conf/.generated").mkdir(exist_ok=True)\n'
+            'Path("conf/.generated/cache").write_text(str(time.time_ns()))\n'
+            'p=Path("docs/specadoc/demo/runs/T1-count.log")\n'
+            'p.write_text(str(int(p.read_text())+1) if p.exists() else "1")\n')
+        self.accepted()
+        # A tracked config edit and an explicitly named ignored file still invalidate reuse.
+        for path in ['conf/rules.conf', '.env.testing']:
+            self.repo.joinpath(path).write_text('changed ' + path)
+            if path == 'conf/rules.conf':
+                result = self.run_step('amend', 'demo', 'T1', '--controller-path', path,
+                                       '--reason', 'User supplied corrected verifier configuration')
+                self.assertEqual(0, result.returncode, result.stdout)
+            result = self.run_step('accept', 'demo', 'T1')
+            self.assertEqual(0, result.returncode, result.stdout)
+        self.assertEqual('3', self.change.joinpath('runs/T1-count.log').read_text())
+
     def test_derived_and_config_changes_invalidate_reuse(self):
         self.repo.joinpath('derived.py').write_text('a=1')
         self.repo.joinpath('check.conf').write_text('strict=true')

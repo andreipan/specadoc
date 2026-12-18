@@ -689,11 +689,28 @@ def files_field_hash(files_field: str) -> str | None:
     return hashlib.sha256("\n".join(sorted(digests)).encode("utf-8")).hexdigest()
 
 
+def _git_ignored(paths: list[Path]) -> set[str]:
+    """Paths git ignores; none outside a repository or when git is unavailable."""
+    if not paths:
+        return set()
+    try:
+        result = subprocess.run(["git", "check-ignore", "--stdin", "-z"], capture_output=True,
+                                input="\0".join(path.as_posix() for path in paths).encode("utf-8"))
+    except OSError:
+        return set()
+    if result.returncode not in (0, 1):
+        return set()
+    return {item for item in result.stdout.decode("utf-8").split("\0") if item}
+
+
 def files_field_digests(files_field: str, *, repository_only: bool = False) -> dict[str, str]:
     """Content/presence digests; directories and globs include their actual children.
 
-    Keep literal absolute paths for the legacy --files-hash utility. Apply tasks
-    validate repository-relative patterns separately before using this helper.
+    Children that git ignores are left out: a check that rewrites its ignored
+    cache inside a declared directory must not change that directory's digest.
+    A literal path is always hashed, ignored or not. Keep literal absolute paths
+    for the legacy --files-hash utility. Apply tasks validate repository-relative
+    patterns separately before using this helper.
     """
     import glob
     def check(path: Path) -> None:
@@ -712,7 +729,11 @@ def files_field_digests(files_field: str, *, repository_only: bool = False) -> d
         # Brackets are literal route segments, not character classes. Escape them
         # even in patterns such as app/[slug]/*.tsx; only * and ? are wildcards.
         glob_pattern = "".join(glob.escape(char) if char in "[]" else char for char in candidate)
-        matches = sorted(glob.glob(glob_pattern, recursive=True)) if any(c in candidate for c in "*?") else [candidate]
+        matched = any(c in candidate for c in "*?")
+        matches = sorted(glob.glob(glob_pattern, recursive=True)) if matched else [candidate]
+        if matched:
+            ignored = _git_ignored([Path(match) for match in matches])
+            matches = [match for match in matches if Path(match).as_posix() not in ignored]
         if not matches:
             digests[candidate] = "missing"
         for match in matches:
@@ -720,9 +741,13 @@ def files_field_digests(files_field: str, *, repository_only: bool = False) -> d
             check(path)
             if path.is_dir():
                 digests[path.as_posix()] = "directory"
-                for child in sorted(path.rglob("*")):
-                    check(child)
-                    if ".git" not in child.parts and child.is_file():
+                entries = sorted(path.rglob("*"))
+                for entry in entries:
+                    check(entry)
+                children = [child for child in entries if ".git" not in child.parts and child.is_file()]
+                ignored = _git_ignored(children)
+                for child in children:
+                    if child.as_posix() not in ignored:
                         digests[child.as_posix()] = hashlib.sha256(child.read_bytes()).hexdigest()
             else:
                 digests[path.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
