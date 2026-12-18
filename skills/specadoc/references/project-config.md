@@ -95,9 +95,21 @@ or price sets any of them, in tokens:
 {"version": 1, "context": {"phase_boundary": 120000, "review_boundary": 160000, "dispatch_guard": 200000}}
 ```
 
-`status` advises a fresh session at `phase_boundary` before worker dispatch and
-at `review_boundary` before a review round; `dispatch` and `design-brief` refuse
-at `dispatch_guard`.
+At `phase_boundary` the first `dispatch`, and at `review_boundary`
+`design-brief` and `pre-review`, refuse unless `--past-boundary '<why>'`;
+`dispatch` and `design-brief` always refuse at `dispatch_guard`.
+
+`implementers` turns on a plan check: for each file a task's `Files` lists, the
+names `declares` finds (group 1) must have every implementer that `uses` finds
+under `paths` named in some task's `Files`, unless the task states
+`- **Implementers:** <why>`. In 8.3, 6 of 10 scope amendments of one change added
+such a file, mostly a test double. Off when absent. PHP example:
+
+```json
+{"implementers": {"declares": "^\\s*(?:interface|abstract\\s+class)\\s+(\\w+)",
+                  "uses": "\\b(?:implements|extends)\\b[^{;]*\\b{name}\\b",
+                  "paths": ["src", "tests"], "glob": "*.php"}}
+```
 
 Keep a host or sandbox setting out of `Verification`: a command that starts
 with `NAME=value` or `env` freezes one session's runtime into the plan, and the

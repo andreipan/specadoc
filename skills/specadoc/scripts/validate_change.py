@@ -947,6 +947,24 @@ def change_folder_paths(plan: Document, files_field: str) -> list[str]:
             if pattern == folder or pattern.startswith(folder + "/")]
 
 
+def implementer_violations(plan: Document, repo_root: Path) -> list[Violation]:
+    """Implementers of an interface a task lists that no task's Files names (`.specadoc.json` `implementers`)."""
+    from specadoc_config import load_config
+    config = load_config(repo_root).get("implementers")
+    if not config:
+        return []
+    from implementers import missing
+    tasks, starts = [], {}
+    for identifier, start, end in plan.blocks("Tasks", "T"):
+        fields = task_fields(plan, start, end)
+        tasks.append((identifier, files_patterns(fields.get("Files", ""))[0], bool(fields.get("Implementers"))))
+        starts[identifier] = start
+    return [Violation(plan.display, starts[task] + 1,
+                      f"{task}: {name} is implemented or extended in {_first(paths)} that no task's Files names; "
+                      "add them to Files, or state why they stay unchanged in `- **Implementers:** <why>`")
+            for task, name, paths in missing(tasks, repo_root, config)]
+
+
 def obligation_field_violations(plan: Document) -> list[Violation]:
     """A task's `**Obligations:**` names design obligations of `## Global constraints` by id only."""
     from design_gate import obligation_lines
@@ -1752,6 +1770,7 @@ def main() -> int:
     cross_violations, cross_warnings = cross_change_findings(spec, root, args.change_slug)
     violations += cross_violations
     if args.phase == "plan":
+        violations += implementer_violations(plan, Path.cwd())
         from design_gate import missing_inventory_warning
         cross_warnings += (repeated_verification_warnings(plan) + controller_routing_warnings(plan)
                            + missing_inventory_warning(plan) + verification_env_warnings(plan))

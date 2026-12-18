@@ -90,7 +90,7 @@ class Run52DesignBriefTest(Run411Base):
     def test_design_brief_asks_for_tests_of_value_shape_rules_and_shows_the_matrix(self):
         from test_run35_regressions import INVENTORY_PLAN
         self.plan.write_text(INVENTORY_PLAN)
-        brief = self.run_step("design-brief", "demo")
+        brief = self.run_step("design-brief", "demo", "--self-checked")
         self.assertEqual(0, brief.returncode, brief.stdout)
         text = self.change.joinpath("runs/design-brief.md").read_text()
         self.assertIn("explicit null versus absent", text)

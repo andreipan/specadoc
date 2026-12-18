@@ -32,7 +32,9 @@
         "model-routing.md",
         "design-gate.md"
       ],
-      "conditional": []
+      "conditional": [
+        "design-self-check.md"
+      ]
     },
     "apply": {
       "limit": 11264,

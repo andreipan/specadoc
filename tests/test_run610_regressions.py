@@ -38,7 +38,7 @@ class DesignItemsTest(Base):
 
     def fail_round(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.assertEqual(0, self.run_step('design-brief', 'demo').returncode)
+        self.assertEqual(0, self.run_step('design-brief', 'demo', '--self-checked').returncode)
         result = self.review('FAIL', [
             dict(severity='IMPORTANT', location='plan.md matrix', summary='coverage is incomplete',
                  items=['no test rejects a 256-character name', 'no role and check-order cases']),
@@ -60,19 +60,19 @@ class DesignItemsTest(Base):
 
     def test_the_next_brief_waits_until_every_item_has_an_answer(self):
         self.fail_round()
-        blocked = self.run_step('design-brief', 'demo')
+        blocked = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(2, blocked.returncode, blocked.stdout)
         self.assertIn('3 item(s) of the recorded round have no resolution: F1.1, F1.2, F2.1', blocked.stdout)
         self.assertIn('design-resolve demo --file -', blocked.stdout)
         partly = self.resolve('F1.1: resolved: plan.md T1 Verification names the 256-character rejection\n')
         self.assertEqual(0, partly.returncode, partly.stdout)
         self.assertIn('still without a resolution: F1.2, F2.1', partly.stdout)
-        self.assertEqual(2, self.run_step('design-brief', 'demo').returncode)
+        self.assertEqual(2, self.run_step('design-brief', 'demo', '--self-checked').returncode)
         done = self.resolve('- F1.2: resolved: plan.md matrix rows A2-A5\n'
                             'F2.1: rejected: the read happens inside the transaction, see design.md Flow\n')
         self.assertEqual(0, done.returncode, done.stdout)
         self.assertIn('every item answered', done.stdout)
-        brief = self.run_step('design-brief', 'demo')
+        brief = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(0, brief.returncode, brief.stdout)
         text = self.change.joinpath('runs/design-brief.md').read_text()
         self.assertTrue(text.startswith('# Design re-review: `demo`'))
@@ -95,7 +95,7 @@ class DesignItemsTest(Base):
 
     def test_a_whole_review_and_the_first_round_ask_for_items_and_need_no_answers(self):
         self.fail_round()
-        whole = self.run_step('design-brief', 'demo', '--full')
+        whole = self.run_step('design-brief', 'demo', '--self-checked', '--full')
         self.assertEqual(0, whole.returncode, whole.stdout)
         text = self.change.joinpath('runs/design-brief.md').read_text()
         self.assertIn('Put every separately checkable gap of a BLOCKER or IMPORTANT finding into its `items`', text)
@@ -107,7 +107,7 @@ class DesignItemsTest(Base):
         self.plan.write_text(INVENTORY_PLAN)
         self.assertEqual(0, self.review('PASS', []).returncode)
         self.plan.write_text(self.plan.read_text().replace('label source port', 'label source port and cache'))
-        self.assertEqual(0, self.run_step('design-brief', 'demo').returncode)
+        self.assertEqual(0, self.run_step('design-brief', 'demo', '--self-checked').returncode)
 
     def test_the_run_record_is_not_taken_for_a_failed_reviewer(self):
         """6.7: `--result-file runs/design.reviewer.run.json` answered "reviewer process did not exit successfully"."""

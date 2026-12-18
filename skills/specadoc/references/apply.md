@@ -29,6 +29,7 @@ Load only for `specadoc apply <slug>`.
    and on **ACCEPTED** records Evidence. For **NEEDS_DECISION**, rerun with
    `--note '<decision>'`; reopen for a forbidden step, not a late test with
    `mutation` evidence. For a cleared BLOCKED report use `--resolved '<who and how>'`.
+   Skipped tests **FAIL**; fix the cause or pass `--skipped-ok '<why>'`.
    With `External verification:` (**EXTERNAL-PENDING**), dependents and review may
    start; record the run with `external-result <slug> T<n> --outcome PASS|FAIL
    --evidence '<run>'` (FAIL returns it to work; correct a recorded result with

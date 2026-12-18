@@ -7,7 +7,8 @@ Load when a plan adds new non-test files, before plan approval.
    `concrete`, or `file` for config, migrations and routes). A port needs a
    real boundary or second implementation. The propose scout cites each row's
    folder and naming rule with file:line.
-2. `specadoc_step.py design-brief <slug>` validates the plan and writes
+2. Before round 1 run `design-self-check.md`, then pass `--self-checked`.
+   `specadoc_step.py design-brief <slug>` validates the plan and writes
    `runs/design-brief.md`. Use the strongest available `reviewer` binding:
    independent, read-only and fresh each round. After the first review, the brief
    contains findings, design diff and pointers; read only relevant sections.

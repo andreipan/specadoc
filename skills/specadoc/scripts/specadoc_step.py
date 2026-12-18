@@ -115,6 +115,26 @@ def context_limits() -> dict[str, int]:
     return {key: int(configured.get(key, default)) for key, default in CONTEXT_KEYS.items()}
 
 
+def boundary_refusal(slug: str, key: str, context_tokens: int | None, context_source: str,
+                     past_boundary: str | None, what: str) -> tuple[int | None, list[str]]:
+    """BLOCKED at a session boundary unless `--past-boundary` names why this step stays in this session.
+
+    8.3: controllers saw the `status` advice at 120k/160k and went on to 185-222k. A model of 30 sessions
+    (context >150k) put a fresh session at the boundary at about 10% cheaper than running on; a
+    compaction kept 60-75k and saved nothing. Returns (exit code or None, checked lines)."""
+    limit = context_limits()[key]
+    if context_tokens is None or context_tokens < limit:
+        return None, []
+    if past_boundary is not None:
+        if placeholder(past_boundary):
+            raise ValueError("--past-boundary must name why this step stays in this session")
+        return None, [f"past the {key} ({context_tokens} >= {limit}): {past_boundary}"]
+    return emit([f"context budget ({context_source})"], "BLOCKED", [],
+                f"controller context is {context_tokens} tokens, at least the {key} {limit // 1000}k; {what}",
+                f"write the handoff (specadoc_step.py handoff {slug} --file -) and continue in a fresh session from "
+                f"specadoc_step.py status {slug}; to stay, rerun with --past-boundary '<why>'"), []
+
+
 def run_script(script: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPTS / script), *args],
@@ -287,7 +307,7 @@ def observed_context(controller: str | None, context_tokens: int | None) -> tupl
 
 
 def dispatch(slug: str, task: str, root: str | None, controller: str | None = None,
-             context_tokens: int | None = None, reopen: str | None = None) -> int:
+             context_tokens: int | None = None, reopen: str | None = None, past_boundary: str | None = None) -> int:
     runs = Path(resolve_root(root).path) / slug / "runs"
     permit = runs / f"{task}-dispatch.json"
     if permit.exists() and permit.parent.resolve().is_relative_to(Path(resolve_root(root).path).resolve()):
@@ -299,6 +319,14 @@ def dispatch(slug: str, task: str, root: str | None, controller: str | None = No
                     f"controller context is {context_tokens} tokens, at least {guard // 1000}k",
                     f"save the current handoff (specadoc_step.py handoff {slug} --file -) and resume apply in a "
                     f"fresh session from specadoc_step.py status {slug}")
+    # The first dispatch of apply is the plan-approval phase boundary.
+    apply_start = reopen is None and not any(runs.glob("*-baseline.json"))
+    boundary = []
+    if apply_start:
+        code, boundary = boundary_refusal(slug, "phase_boundary", context_tokens, context_source, past_boundary,
+                                          "apply starts here and a fresh session pays back within about 10 turns")
+        if code is not None:
+            return code
     plan_path = Path(resolve_root(root).path) / slug / "plan.md"
     plan = Document(plan_path, str(plan_path))
     checked, errors = preflight_checks(slug, task, root, controller)
@@ -322,6 +350,7 @@ def dispatch(slug: str, task: str, root: str | None, controller: str | None = No
                     "; ".join(errors), "resolve all preflight errors before dispatch; no baseline written")
     checked.append(f"context {context_tokens} tokens ({context_source})" if context_tokens is not None
                    else "context not reported (pass --context-tokens from the host's observed count)")
+    checked += boundary
     attempts = previous_manifest = None
     if reopen is not None:
         previous_manifest = json.loads((plan_path.parent / "runs" / f"{task}-baseline.json").read_text())["manifest"] \
@@ -634,6 +663,22 @@ def worker_result(change: Path, task: str, result_file: str | None, resolved: st
     return payload, report
 
 
+# 8.3a: an integration run was accepted as "275 passed, 24 skipped"; 17 skipped tests covered the changed
+# code because an environment variable was missing. A skip in Verification output is a finding, not a pass.
+SKIPPED_PATTERNS = (
+    re.compile(r"\bSkipped:\s*(\d+)"),                      # xUnit-style summary: Tests: 9, Skipped: 2.
+    re.compile(r"\b(\d+)\s+skipped\b", re.I),               # "275 passed, 24 skipped" style summaries
+)
+
+
+def skipped_count(output: str) -> int:
+    """Skipped tests reported by a test runner's summary; 0 when the output names none."""
+    counts = [int(match) for pattern in SKIPPED_PATTERNS for match in pattern.findall(output)]
+    if counts:
+        return max(counts)
+    return 1 if "OK, but some tests were skipped" in output else 0
+
+
 def amendments_since_dispatch(slug: str, task: str, root: str | None) -> list[str]:
     path = Path(resolve_root(root).path) / slug / "runs" / f"{task}-baseline.json"
     try:
@@ -645,7 +690,8 @@ def amendments_since_dispatch(slug: str, task: str, root: str | None) -> list[st
 
 
 def accept(slug: str, task: str, root: str | None, *, scope_only: bool = False, result_file: str | None = None,
-           note: str | None = None, verification_timeout: float = 600, resolved: str | None = None) -> int:
+           note: str | None = None, verification_timeout: float = 600, resolved: str | None = None,
+           skipped_ok: str | None = None) -> int:
     checked = ["check-scope"]
     changed, violations, derived, failure = scope_state(slug, task, root, checked)
     if failure is not None:
@@ -672,6 +718,8 @@ def accept(slug: str, task: str, root: str | None, *, scope_only: bool = False, 
         raise ValueError("--note must name the actual decision or accepted result")
     if resolved is not None and placeholder(resolved):
         raise ValueError("--resolved must name who removed the blocker and how")
+    if skipped_ok is not None and placeholder(skipped_ok):
+        raise ValueError("--skipped-ok must name why the skipped tests may stay skipped")
 
     change = Path(resolve_root(root).path) / slug
     plan_path = change / "plan.md"
@@ -702,6 +750,7 @@ def accept(slug: str, task: str, root: str | None, *, scope_only: bool = False, 
     reuse = (prior.get("inputs") == inputs
               and prior.get("commands") == commands and prior.get("passed") is True)
     logs = []
+    skipped = 0
     for command in ([] if reuse else commands):
         checked.append(command)
         try:
@@ -719,6 +768,14 @@ def accept(slug: str, task: str, root: str | None, *, scope_only: bool = False, 
                 reason += "; also changes outside the task scope"
             return emit(checked, "FAIL", violations, reason,
                         f"fix or re-dispatch with the failure (log: {log})", detail)
+        skipped += skipped_count(result.stdout + result.stderr)
+    if skipped and not skipped_ok:
+        return emit(checked, "FAIL", violations, f"Verification skipped {skipped} test(s); a skipped test proves nothing",
+                    f"name the skip reason in the log ({change / 'runs' / f'{task}-verify.log'}), then fix the "
+                    f"environment or the test, or rerun accept with --skipped-ok '<why these may stay skipped>'")
+    if skipped:
+        checked.append(f"{skipped} skipped test(s) allowed: {skipped_ok}")
+        record["skipped_ok"] = skipped_ok
     if reuse:
         checked.append("reused verification for unchanged files and commands")
     checked.append("check-scope after verification")
@@ -934,7 +991,7 @@ def refresh(slug: str, root: str | None, verification_timeout: float = 600,
         resolution = (record.get("blocker_resolution") or {}).get("resolution")
         with contextlib.redirect_stdout(output):
             code = accept(slug, task, root, note=record.get("note"), verification_timeout=verification_timeout,
-                          resolved=resolution)
+                          resolved=resolution, skipped_ok=record.get("skipped_ok"))
         if code != 0:
             lines = output.getvalue().splitlines()
             why = next((value for line in lines if line.startswith("blocking reason: ")
@@ -969,7 +1026,8 @@ def refresh(slug: str, root: str | None, verification_timeout: float = 600,
 
 def design_brief(slug: str, root: str | None, controller: str | None, full: bool = False,
                  decision: str | None = None, context_tokens: int | None = None,
-                 verify_by: str | None = None) -> int:
+                 verify_by: str | None = None, past_boundary: str | None = None,
+                 self_checked: bool = False) -> int:
     import design_gate
     change = Path(resolve_root(root).path) / slug
     plan = Document(change / "plan.md", "plan.md")
@@ -1015,6 +1073,10 @@ def design_brief(slug: str, root: str | None, controller: str | None, full: bool
                     "a design round and its fixes need about 25-40k",
                     f"save the handoff (specadoc_step.py handoff {slug} --file -) and run this design round from a "
                     f"fresh session (specadoc_step.py status {slug})")
+    code, _ = boundary_refusal(slug, "review_boundary", context_tokens, context_source, past_boundary,
+                               "a design round and its fixes need about 25-40k")
+    if code is not None:
+        return code
     if not design_gate.rows(plan):
         return emit(["Class inventory"], "BLOCKED", [], "plan.md has no Class inventory rows",
                     "list every new non-test file (File | Layer | Why it exists | Kind) first")
@@ -1038,6 +1100,15 @@ def design_brief(slug: str, root: str | None, controller: str | None, full: bool
         carried = design_gate.carry_important(change, continue_source)
         checked.append(f"carried {len(carried)} IMPORTANT item(s) into Global constraints as apply obligations")
     method = None
+    if not self_checked and design_gate.round_state(change)["recorded"] == 0:
+        # 8.x: round 1 failed in all nine changes on rules the reviewer brief already held; round 2 passed.
+        checklist = Path(__file__).resolve().parents[1] / "references" / "design-self-check.md"
+        items = [line for line in checklist.read_text(encoding="utf-8").splitlines()
+                 if re.match(r"\d+\. |   \S", line)]
+        return emit(["Class inventory", "self-check before round 1"], "BLOCKED", [],
+                    "the first design round runs after the controller's own pass over this list",
+                    f"fix spec, design and plan for each item below, then design-brief {slug} --self-checked",
+                    "\n".join(items))
     if method_round and verify_by:
         design_gate.record_method(change, method_round, verify_by)
         method = verify_by
@@ -1310,14 +1381,14 @@ def status(slug: str, root: str | None, controller: str | None = None,
         limits = context_limits()
         phase, review = limits["phase_boundary"] // 1000, limits["review_boundary"] // 1000
         if context_tokens >= limits["phase_boundary"] and apply_start:
-            advice = ("; phase boundary: fresh session recommended before worker dispatch "
-                      f"(at least {phase}k)")
+            advice = ("; phase boundary: write the handoff and dispatch from a fresh session; dispatch refuses "
+                      f"here without --past-boundary (at least {phase}k)")
         elif context_tokens >= limits["review_boundary"] and next_kind == "design-review":
-            advice = ("; review boundary: write the handoff and run the design round in a fresh session "
-                      f"(at least {review}k; design-brief refuses at {limits['dispatch_guard'] // 1000}k)")
+            advice = ("; review boundary: write the handoff and run the design round in a fresh session; "
+                      f"design-brief refuses here without --past-boundary (at least {review}k)")
         elif context_tokens >= limits["review_boundary"] and next_step.startswith("pre-review") and not rerun:
-            advice = ("; review boundary: write the handoff and review in a fresh session; a round and its "
-                      f"fixes need about 40k (at least {review}k)")
+            advice = ("; review boundary: write the handoff and review in a fresh session; pre-review refuses "
+                      f"here without --past-boundary (at least {review}k)")
         elif context_tokens >= limits["phase_boundary"] and locally_ready:
             advice = ("; phase boundary: locally ready; continue for the final gate, but start a later fix "
                       f"in a fresh session (at least {phase}k)")
@@ -1558,7 +1629,13 @@ def amend(slug: str, task: str, root: str | None, allowed: list[str], controller
     record["state"] = "dispatched"
     record.pop("verification", None)
     save(baseline_path, record)
-    return emit(["explicit controller amendment"], "CHECKED", paths, "", "retry the same task; original baseline is retained")
+    # The worker works from its brief: an amendment the brief does not carry is invisible to it.
+    brief = run_script("task_brief.py", slug, task, *root_args(root))
+    if brief.returncode != 0:
+        return emit(["explicit controller amendment", "brief"], "BLOCKED", paths, tail(brief.stderr + brief.stdout),
+                    "fix the plan task, then rerun amend")
+    return emit(["explicit controller amendment", "brief regenerated"], "CHECKED", paths, "",
+                f"retry the same task from the regenerated brief {brief.stdout.strip()}; original baseline is retained")
 
 
 def task_manifest(slug: str, task: str, root: str | None) -> int:
@@ -1760,8 +1837,20 @@ def review_packet(change, plan, round_id, manifest, files, bounded):
 
 def pre_review(slug: str, root: str | None, controller: str | None = None, *,
                review_type: str = "initial", reason: str | None = None,
-               decision: str | None = None, record_round: bool = False, withdraw: bool = False, bounded: bool = False) -> int:
+               decision: str | None = None, record_round: bool = False, withdraw: bool = False, bounded: bool = False,
+               context_tokens: int | None = None, past_boundary: str | None = None) -> int:
     change = Path(resolve_root(root).path) / slug
+    if record_round and not withdraw:
+        plan_path = change / "plan.md"
+        latest = latest_review_round(Document(plan_path, str(plan_path)))
+        # A stale round re-run on an unchanged diff needs no fixes (~5-6k), not a fresh session.
+        rerun = bool(latest) and round_is_stale(latest[1]) and "content changed" not in latest[1].get("Stale reason", "")
+        if not rerun:
+            tokens, source = observed_context(controller, context_tokens)
+            code, _ = boundary_refusal(slug, "review_boundary", tokens, source, past_boundary,
+                                       "a review round and its fixes need about 40k")
+            if code is not None:
+                return code
     if withdraw:
         from review_state import withdraw_round
         identifier = withdraw_round(change)
@@ -2460,7 +2549,10 @@ def bootstrap(args):
         if brief["slug"] != slug:
             raise ValueError("brief belongs to a different change")
         packet["coordination"] = brief
-        packet["required_in_full"].extend([brief["standing"], brief["source"], brief["known_facts"],
+        facts = brief["known_facts"]
+        # A brief with --facts-section names line ranges of the known-facts file, not the whole file.
+        packet["required_in_full"].extend([brief["standing"], brief["source"],
+                                           *(facts["read"] if isinstance(facts, dict) else [facts]),
                                            *brief["contracts"]])
     if args.controller_runtime:
         from role_routing import resolve_role
@@ -2525,8 +2617,12 @@ def build_parser() -> argparse.ArgumentParser:
                               help="Accept a BLOCKED/NEEDS_CONTEXT report whose blocker the parent or controller "
                                    "removed: who did it and how; the worker report stays unchanged")
             step.add_argument("--verification-timeout", type=float, default=600)
+            step.add_argument("--skipped-ok", metavar="WHY",
+                              help="Accept although Verification skipped tests: why they may stay skipped")
         if name == "dispatch":
             step.add_argument("--context-tokens", type=int, help="Observed current controller input context")
+            step.add_argument("--past-boundary", metavar="WHY",
+                              help="Stay in this session past a context boundary: why a fresh session does not pay back")
             step.add_argument("--reopen", metavar="REASON",
                               help="Start a new attempt of an earlier task from the current tree (corrective work)")
         if name == "amend":
@@ -2572,6 +2668,9 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--review-decision", help="Decision authorizing a bounded extra round, with its author: the user's words, "
                              "or 'orchestrator D<n> under mandate D<m>: <scope>'")
     review.add_argument("--dry-run", action="store_true", help="Run the gate and print the snapshot without recording a round")
+    review.add_argument("--context-tokens", type=int, help="Observed current controller input context")
+    review.add_argument("--past-boundary", metavar="WHY",
+                       help="Stay in this session past a context boundary: why a fresh session does not pay back")
     review.add_argument("--withdraw", action="store_true",
                         help="Remove the latest round while it is Pending (before an approval change)")
     review.add_argument("--record-round", action="store_true", help=argparse.SUPPRESS)  # default since 2026-10
@@ -2590,6 +2689,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Past the design round cap: `continue: <source>` (the open IMPORTANT items become "
                             "apply obligations; the round checks the BLOCKER items) or `accept: <source>`")
     brief.add_argument("--context-tokens", type=int, help="Observed current controller input context")
+    brief.add_argument("--past-boundary", metavar="WHY",
+                       help="Stay in this session past a context boundary: why a fresh session does not pay back")
+    brief.add_argument("--self-checked", action="store_true",
+                       help="Round 1 only: spec, design and plan passed references/design-self-check.md")
     brief.add_argument("--verify-by", metavar="METHOD",
                        help="Past the second design round with must-not-ship items open: how this round verifies "
                             "them differently, or who owns them (recorded in Confirmed decisions)")
@@ -2723,16 +2826,18 @@ def main() -> int:
             return task_manifest(args.change_slug, args.task, args.root)
         if args.step == "dispatch":
             return dispatch(args.change_slug, args.task, args.root, args.controller_runtime, args.context_tokens,
-                            args.reopen)
+                            args.reopen, args.past_boundary)
         if args.step == "accept":
             return accept(args.change_slug, args.task, args.root, scope_only=args.scope_only,
                           result_file=args.result_file, note=args.note,
-                          verification_timeout=args.verification_timeout, resolved=args.resolved)
+                          verification_timeout=args.verification_timeout, resolved=args.resolved,
+                          skipped_ok=args.skipped_ok)
         if args.step == "amend":
             return amend(args.change_slug, args.task, args.root, args.allow, args.controller_path, args.reason, args.derived)
         if args.step == "design-brief":
             return design_brief(args.change_slug, args.root, args.controller_runtime, args.full,
-                                args.attempt_decision, args.context_tokens, args.verify_by)
+                                args.attempt_decision, args.context_tokens, args.verify_by, args.past_boundary,
+                                args.self_checked)
         if args.step == "design-review":
             return design_review(args.change_slug, args.root, args.result_file, args.controller_runtime,
                                  args.from_agent, args.same_reviewer_reason)
@@ -2789,7 +2894,8 @@ def main() -> int:
                         f"{identifier} saved; read findings before a user question or further edits")
         return pre_review(args.change_slug, args.root, args.controller_runtime,
                           review_type=args.review_type, reason=args.reason, decision=args.review_decision,
-                          record_round=not args.dry_run, withdraw=args.withdraw, bounded=args.bounded_fix)
+                          record_round=not args.dry_run, withdraw=args.withdraw, bounded=args.bounded_fix,
+                          context_tokens=args.context_tokens, past_boundary=args.past_boundary)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if args.step in ("execute", "bootstrap"):
             print(json.dumps({"status": "BLOCKED", "reason": str(exc)}))

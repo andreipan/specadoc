@@ -63,6 +63,7 @@ resolved root and its source (`cli`, `env`, `config`, `legacy` or `default`).
 | [`task_brief.py`](#task_briefpy) | command | Write the brief of one worker task |
 | [`validate_change.py`](#validate_changepy) | command | Structural validation of `spec.md` and `plan.md` |
 | [`design_gate.py`](#design_gatepy) | internal module | Class inventory and design review |
+| [`implementers.py`](#implementerspy) | internal module | Plan check for unlisted implementers |
 | [`host_clock.py`](#host_clockpy) | internal module | Detect host sleep during a wait |
 | [`mode_budget.py`](#mode_budgetpy) | internal module | Size limits of the skill text |
 | [`review_state.py`](#review_statepy) | internal module | Record and settle review rounds |
@@ -670,6 +671,14 @@ independent design review in `## Design review`, bound to the inventory hash.
 `approve` and `dispatch`. It keeps the round count in `runs/design-round.json`.
 The round cap is four.
 
+## implementers.py
+
+Internal module. `validate_change.py --phase plan` uses it when `.specadoc.json`
+sets `implementers`: for each file a task lists, it finds the interface and
+abstract class names it declares and fails the plan when a file that implements
+or extends one is in no task's `Files`. A task that keeps them unchanged states
+`- **Implementers:** <why>`.
+
 ## host_clock.py
 
 Internal module. It detects host sleep during a wait. On macOS the monotonic
@@ -754,6 +763,10 @@ At 150k, add `--controllers`, `--stack` and `--next` for the successor.
 Use `--short` for a clarification. Generate a step packet with
 `brief <log> <step> <slug> --mandate D1 --source step.md --facts facts.md --report COMMAND`.
 Repeat `--decision`, `--contract` and `--dependency` for additional inputs.
+`brief` refuses at 150k of orchestrator context (`--context-tokens N`, by default
+read from its own Claude transcript): hand over first. Repeat `--facts-section HEADING`
+to give the controller line ranges of the known-facts sections its step needs; the
+envelope and receipt protocol are line ranges too.
 Send stdout as a file. Use coordination_log.py receive and ack for controller receipts.
 
 ## step_events.py
@@ -773,6 +786,7 @@ python3 <orchestrator-root>/scripts/coordination_log.py decision <log> --by {use
 python3 <orchestrator-root>/scripts/coordination_log.py state <log> --file PATH|-
 python3 <orchestrator-root>/scripts/coordination_log.py last <log>
 python3 <orchestrator-root>/scripts/coordination_log.py get <log> D<n>
+python3 <orchestrator-root>/scripts/coordination_log.py decisions <log> [--grep REGEX]
 python3 <orchestrator-root>/scripts/coordination_log.py capsule <log> [--status PATH] [--max-lines N]
 ```
 
@@ -782,6 +796,7 @@ python3 <orchestrator-root>/scripts/coordination_log.py capsule <log> [--status 
 | `state` | Replace the block between the current-state markers. |
 | `last` | Print the header of the newest decision. |
 | `get` | Print one decision. |
+| `decisions` | Print `D<n> \| <author> \| <title>` per decision; `--grep` filters by a regex over the entry. |
 | `capsule` | Print the orchestrator's role reminder for after a compaction: the granting mandate (the user's decision that names the mandate, not one taken under it), the current-state block, the current state of `status.md` beside the log, the five newest decision headers and fixed rules; at most `--max-lines` (60) lines and 4096 bytes. |
 
 `--by user` needs `--quote` with the user's own words. A bare "go" or "ok"

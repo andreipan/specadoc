@@ -117,7 +117,7 @@ class Run62PreReviewScopeTest(Run51Base):
 class Run62DesignBriefTest(Run62Base):
     def test_design_brief_asks_for_folder_rules_and_verified_component_claims(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
         text = self.change.joinpath("runs/design-brief.md").read_text()
         self.assertIn("folder and naming rules", text)
         self.assertIn("cite file:line", text)

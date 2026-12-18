@@ -86,17 +86,16 @@ boundary, because the prompt cache belongs to one model.
 
 ## Session boundaries
 
-Long histories increase later input, often cached. Keep one active change;
-use a compact handoff when switching tasks or when the history becomes large.
-Each call re-reads the whole
-context; a fresh controller re-orients to 70–90k in about ten calls, so in 3.6 a
-switch paid back after about 30 calls at 120k and 10 at 200k (apply: 75–105).
+Each call re-reads the whole context; a fresh controller re-orients to 50–70k
+in about ten calls. In 8.3 a fresh session at the boundary cost about 10% less
+than running on; a compaction kept 60–75k and saved nothing.
 
-- The scripts own the numbers (`.specadoc.json` `context` changes them): a
-  fresh session at 120k at a phase boundary that dispatches workers (plan
-  approved; locally ready before a fix), 160k before a review round; 200k
-  refuses `dispatch` and `design-brief`. `status` prints the context and this
-  advice; no brief sets another limit. Never split explore from propose.
+- The scripts own the numbers (`.specadoc.json` `context` changes them): the
+  first `dispatch` refuses at 120k, `design-brief` and `pre-review` at 160k,
+  unless `--past-boundary '<why>'`; 200k always refuses `dispatch` and
+  `design-brief`. `status` prints the context and the advice (also locally
+  ready before a fix); no brief sets another limit. Never split explore from
+  propose.
 - A fresh `apply <slug>` session starts from `### Read before continuing`, not
   discussion logs.
 - For another slug, archive, or branch work, prefer a bounded handoff from

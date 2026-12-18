@@ -46,14 +46,14 @@ class MustNotShipTest(Base):
         for number in range(count):
             if number:
                 self.resolve_all()
-            brief = self.run_step("design-brief", "demo")
+            brief = self.run_step("design-brief", "demo", "--self-checked")
             self.assertEqual(0, brief.returncode, brief.stdout)
             self.assertEqual(1, self.review("FAIL", findings).returncode)
         self.resolve_all()
 
     def accepted_round_three(self):
         self.failed_rounds(2, OTHER)
-        brief = self.run_step("design-brief", "demo")
+        brief = self.run_step("design-brief", "demo", "--self-checked")
         self.assertEqual(0, brief.returncode, brief.stdout)
         self.assertIn("This is design round 3", (self.change / "runs/design-brief.md").read_text())
         result = self.review("FAIL", OTHER)
@@ -84,7 +84,7 @@ class MustNotShipTest(Base):
 
     def test_rounds_one_and_two_count_every_class(self):
         self.failed_rounds(1, OTHER)
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
         self.assertEqual(1, self.review("FAIL", OTHER).returncode)
         plan = self.plan.read_text()
         self.assertIn("**Result:** FAIL", plan)
@@ -93,7 +93,7 @@ class MustNotShipTest(Base):
 
     def test_a_must_not_ship_finding_still_fails_round_three_and_the_rest_is_deferred(self):
         self.failed_rounds(2, OTHER)
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
         leak = finding("BLOCKER", "access", "a member reads another organization's audit events",
                        ("the query has no organization filter",))
         result = self.review("FAIL", [leak, OTHER[1]])
@@ -108,7 +108,7 @@ class MustNotShipTest(Base):
     def test_unclassified_findings_are_never_deferred_and_need_no_method(self):
         """A reviewer that sets no class keeps the earlier behavior."""
         self.failed_rounds(2, [finding("BLOCKER")])
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
         self.assertEqual(1, self.review("FAIL", [finding("BLOCKER")]).returncode)
         plan = self.plan.read_text()
         self.assertIn("**Result:** FAIL", plan)
@@ -117,29 +117,29 @@ class MustNotShipTest(Base):
     def test_a_round_past_two_with_must_not_ship_items_open_needs_a_new_method(self):
         sweep = [finding("BLOCKER", "data", "the sweep deletes a logo still in use", ("canonical path rule",))]
         self.failed_rounds(2, sweep)
-        blocked = self.run_step("design-brief", "demo")
+        blocked = self.run_step("design-brief", "demo", "--self-checked")
         self.assertEqual(2, blocked.returncode, blocked.stdout)
         self.assertIn("1 must-not-ship finding(s) open", blocked.stdout)
         self.assertIn("--verify-by", blocked.stdout)
         self.assertFalse((self.change / "runs/design-brief.md").exists())
-        vague = self.run_step("design-brief", "demo", "--verify-by", "spike")
+        vague = self.run_step("design-brief", "demo", "--self-checked", "--verify-by", "spike")
         self.assertEqual(2, vague.returncode, vague.stdout)
         self.assertIn("three words or more", vague.stdout)
-        allowed = self.run_step("design-brief", "demo", "--verify-by", "spike test of the sweep path")
+        allowed = self.run_step("design-brief", "demo", "--self-checked", "--verify-by", "spike test of the sweep path")
         self.assertEqual(0, allowed.returncode, allowed.stdout)
         self.assertIn("- Design round method: round 3 — spike test of the sweep path", self.plan.read_text())
         self.assertIn("Round method: spike test of the sweep path", (self.change / "runs/design-brief.md").read_text())
         self.assertEqual(1, self.review("FAIL", sweep).returncode)
         self.resolve_all()
-        repeated = self.run_step("design-brief", "demo", "--verify-by", "Spike test of the  sweep path")
+        repeated = self.run_step("design-brief", "demo", "--self-checked", "--verify-by", "Spike test of the  sweep path")
         self.assertEqual(2, repeated.returncode, repeated.stdout)
         self.assertIn("repeats an earlier method", repeated.stdout)
-        other = self.run_step("design-brief", "demo", "--verify-by", "user decides the cleanup contract")
+        other = self.run_step("design-brief", "demo", "--self-checked", "--verify-by", "user decides the cleanup contract")
         self.assertEqual(0, other.returncode, other.stdout)
 
     def test_a_full_review_after_a_redesign_needs_no_method(self):
         self.failed_rounds(2, [finding("BLOCKER", "data", "the sweep deletes a logo still in use")])
-        full = self.run_step("design-brief", "demo", "--full")
+        full = self.run_step("design-brief", "demo", "--self-checked", "--full")
         self.assertEqual(0, full.returncode, full.stdout)
 
     def test_every_obligation_is_named_by_a_task_before_approval(self):

@@ -368,11 +368,17 @@ class PlanGrowthTest(unittest.TestCase):
         self.plan.write_text(PLAN.replace('- [x] Complete', '- [ ] Complete'))
         status = self.run_step('status', 'demo', '--context-tokens', '130000').stdout
         self.assertIn('next: dispatch T1', status)
-        self.assertIn('context: 130000 tokens (reported); phase boundary: fresh session recommended', status)
-        self.assertNotIn('recommended', self.run_step('status', 'demo', '--context-tokens', '90000').stdout)
+        self.assertIn('context: 130000 tokens (reported); phase boundary: write the handoff and dispatch from a '
+                      'fresh session', status)
+        self.assertNotIn('phase boundary', self.run_step('status', 'demo', '--context-tokens', '90000').stdout)
+        refused = self.run_step('dispatch', 'demo', 'T1', '--context-tokens', '130000')
+        self.assertEqual(2, refused.returncode, refused.stdout)
+        self.assertIn('phase_boundary 120k', refused.stdout)
+        self.assertFalse(self.change.joinpath('runs/T1-baseline.json').exists())
         self.assertIn('context: not reported', self.run_step('status', 'demo').stdout)
         self.accepted()
-        self.assertNotIn('recommended', self.run_step('status', 'demo', '--context-tokens', '150000').stdout)
+        self.assertNotIn('dispatch from a fresh session',
+                         self.run_step('status', 'demo', '--context-tokens', '150000').stdout)
 
     def test_status_notices_a_review_that_no_longer_covers_the_change(self):
         self.accepted()
@@ -486,7 +492,7 @@ class DesignGateTest(unittest.TestCase):
         result = self.run_step('dispatch', 'demo', 'T1')
         self.assertNotEqual(0, result.returncode)
         self.assertIn('design review missing', result.stdout)
-        brief = self.run_step('design-brief', 'demo')
+        brief = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(0, brief.returncode, brief.stdout)
         text = self.change.joinpath('runs/design-brief.md').read_text()
         self.assertIn('R1 needs a label source port', text)
@@ -514,7 +520,7 @@ class DesignGateTest(unittest.TestCase):
         unchanged = "An unchanged decision for another part of the design stays in the source plan."
         self.plan.write_text(INVENTORY_PLAN.replace("## Confirmed decisions\n",
                                                     "## Confirmed decisions\n\n" + f"- {unchanged}\n" * 100))
-        first = self.run_step('design-brief', 'demo')
+        first = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertIn('(whole review)', first.stdout)
         brief = self.change / 'runs/design-brief.md'
         initial = brief.read_text()
@@ -523,7 +529,7 @@ class DesignGateTest(unittest.TestCase):
         self.assertEqual(1, self.review('FAIL', ['IMPORTANT']).returncode)
         self.resolve()
         self.plan.write_text(self.plan.read_text().replace('label source port', 'label source port and cache'))
-        second = self.run_step('design-brief', 'demo')
+        second = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(0, second.returncode, second.stdout)
         self.assertIn('re-review of the recorded findings', second.stdout)
         text = brief.read_text()
@@ -546,7 +552,7 @@ class DesignGateTest(unittest.TestCase):
         self.assertLess(len(text), len(initial) / 2)
         self.assertIn('--- reviewed plan.md', changes)
         self.assertNotIn('**Result:** FAIL', changes, 'the recorded verdict is not a design change')
-        whole = self.run_step('design-brief', 'demo', '--full')
+        whole = self.run_step('design-brief', 'demo', '--self-checked', '--full')
         self.assertIn('(whole review)', whole.stdout)
         self.assertTrue(brief.read_text().startswith('# Design review: `demo`'))
         self.assertNotIn('## Previous findings', brief.read_text())
@@ -554,11 +560,11 @@ class DesignGateTest(unittest.TestCase):
 
     def test_an_incomplete_previous_snapshot_falls_back_to_whole_review(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.assertEqual(0, self.run_step('design-brief', 'demo').returncode)
+        self.assertEqual(0, self.run_step('design-brief', 'demo', '--self-checked').returncode)
         self.assertEqual(0, self.review('PASS').returncode)
         (self.change / 'runs' / 'design-reviewed' / 'plan.md').unlink()
 
-        result = self.run_step('design-brief', 'demo')
+        result = self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIn('(whole review)', result.stdout)
         text = (self.change / 'runs' / 'design-brief.md').read_text()
@@ -569,22 +575,22 @@ class DesignGateTest(unittest.TestCase):
         """The reviewer reads plan.md tasks and spec.md too; 6.6 edited both while the reviewer ran."""
         self.plan.write_text(INVENTORY_PLAN)
         spec = self.change / 'spec.md'
-        self.run_step('design-brief', 'demo')
+        self.run_step('design-brief', 'demo', '--self-checked')
         spec.write_text(spec.read_text().replace('SHALL equal ready', 'SHALL equal ready or READY'))
         self.assertEqual(1, self.review('FAIL', ['IMPORTANT']).returncode)
         self.resolve()
         self.plan.write_text(self.plan.read_text().replace('### T1', '### T1 (reordered)', 1))
-        self.run_step('design-brief', 'demo')
+        self.run_step('design-brief', 'demo', '--self-checked')
         text = (self.change / 'runs/design-brief.md').read_text()
         self.assertIn('+The diagnostic label SHALL equal ready or READY.', text, 'edited during the review')
         self.assertIn('(reordered)', text.split('## Changes since the reviewed design', 1)[1].split('````', 2)[1])
 
     def test_a_design_change_after_a_pass_is_reviewed_as_a_change(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.run_step('design-brief', 'demo')
+        self.run_step('design-brief', 'demo', '--self-checked')
         self.assertEqual(0, self.review('PASS').returncode)
         self.plan.write_text(self.plan.read_text().replace('label source port', 'label source port and cache'))
-        self.run_step('design-brief', 'demo')
+        self.run_step('design-brief', 'demo', '--self-checked')
         text = (self.change / 'runs/design-brief.md').read_text()
         self.assertIn('- None: the design changed after a PASS.', text)
         self.assertIn('+| `src/port.py` | application | R1 needs a label source port and cache | port |', text)

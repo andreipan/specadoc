@@ -252,27 +252,27 @@ class DesignRoundCapTest(DesignBase):
         for number in range(count):
             if number:
                 self.resolve_all()
-            brief = self.run_step("design-brief", "demo")
+            brief = self.run_step("design-brief", "demo", "--self-checked")
             self.assertEqual(0, brief.returncode, brief.stdout)
             self.assertEqual(1, self.review("FAIL", findings).returncode)
         self.resolve_all()
 
     def test_round_five_needs_a_decision(self):
         self.fail_rounds(4)
-        blocked = self.run_step("design-brief", "demo")
+        blocked = self.run_step("design-brief", "demo", "--self-checked")
         self.assertEqual(2, blocked.returncode, blocked.stdout)
         self.assertIn("--attempt-decision", blocked.stdout)
-        allowed = self.run_step("design-brief", "demo", "--attempt-decision", "continue: orchestrator D7 under mandate")
+        allowed = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "continue: orchestrator D7 under mandate")
         self.assertEqual(0, allowed.returncode, allowed.stdout)
         brief = (self.change / "runs" / "design-brief.md").read_text()
         self.assertIn("Round authorization: round 5, continue — orchestrator D7 under mandate", brief)
 
     def test_a_continue_decision_is_kept_in_plan_once(self):
         self.fail_rounds(4)
-        refused = self.run_step("design-brief", "demo", "--attempt-decision", "maybe")
+        refused = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "maybe")
         self.assertNotEqual(0, refused.returncode)
         for _ in range(2):
-            self.assertEqual(0, self.run_step("design-brief", "demo", "--attempt-decision",
+            self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision",
                                               "continue: orchestrator D7 under mandate").returncode)
         plan = self.plan.read_text()
         self.assertEqual(1, plan.count("- Design round authorization: round 5, continue — orchestrator D7 under mandate"))
@@ -281,16 +281,16 @@ class DesignRoundCapTest(DesignBase):
 
     def test_status_shows_an_accepted_gate(self):
         self.fail_rounds(4)
-        self.run_step("design-brief", "demo", "--attempt-decision", "accept: orchestrator D8")
+        self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "accept: orchestrator D8")
         self.assertIn("ACCEPTED (orchestrator D8", self.run_step("status", "demo").stdout)
 
     def test_four_rounds_need_no_decision(self):
         self.fail_rounds(3)
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
 
     def test_accept_turns_open_items_into_apply_obligations(self):
         self.fail_rounds(4)
-        accepted = self.run_step("design-brief", "demo", "--attempt-decision",
+        accepted = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision",
                                  "accept: orchestrator D8 takes the remaining items into apply")
         self.assertEqual(0, accepted.returncode, accepted.stdout)
         plan = self.plan.read_text()
@@ -301,13 +301,13 @@ class DesignRoundCapTest(DesignBase):
 
     def test_accept_refuses_an_open_blocker(self):
         self.fail_rounds(4, [dict(severity="BLOCKER", location="plan.md T1", summary="the lock is released early")])
-        refused = self.run_step("design-brief", "demo", "--attempt-decision", "accept: orchestrator D9")
+        refused = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "accept: orchestrator D9")
         self.assertNotEqual(0, refused.returncode, refused.stdout)
         self.assertIn("BLOCKER", refused.stdout + refused.stderr)
 
     def test_a_decision_needs_its_kind_and_source(self):
         self.fail_rounds(4)
-        refused = self.run_step("design-brief", "demo", "--attempt-decision", "maybe")
+        refused = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "maybe")
         self.assertNotEqual(0, refused.returncode)
         self.assertIn("continue: <source>", refused.stdout + refused.stderr)
 
@@ -317,7 +317,7 @@ class StaleDesignBriefTest(DesignBase):
 
     def test_a_reviewer_that_read_an_older_brief_is_refused(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.assertEqual(0, self.run_step("design-brief", "demo").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked").returncode)
         brief = self.change / "runs" / "design-brief.md"
         runs = self.change / "runs"
         stale = __import__("hashlib").sha256(b"the previous round's brief").hexdigest()
@@ -330,14 +330,14 @@ class StaleDesignBriefTest(DesignBase):
 
     def test_resolve_refusals_show_the_expected_line(self):
         self.plan.write_text(INVENTORY_PLAN)
-        self.run_step("design-brief", "demo")
+        self.run_step("design-brief", "demo", "--self-checked")
         path = self.repo / "design.json"
         path.write_text(json.dumps({"verdict": "FAIL", "report": "r", "findings": IMPORTANT}))
         self.run_step("design-review", "demo", "--result-file", "design.json")
         self.repo.joinpath("r.txt").write_text("F1.1: resolved: fixed it\n")
         refused = self.run_step("design-resolve", "demo", "--file", "r.txt")
         self.assertIn("e.g. `F1.1: resolved: plan.md T2`", refused.stdout + refused.stderr)
-        blocked = self.run_step("design-brief", "demo")
+        blocked = self.run_step("design-brief", "demo", "--self-checked")
         self.assertIn("e.g. `F1.1: resolved: plan.md T2`", blocked.stdout)
 
 
@@ -438,14 +438,14 @@ class AcceptStaleInventoryTest(DesignRoundCapTest):
     def test_accept_refuses_a_changed_inventory(self):
         self.fail_rounds(4)
         self.plan.write_text(self.plan.read_text().replace("R1 needs a label source port", "R1 needs a label source port and cache"))
-        refused = self.run_step("design-brief", "demo", "--attempt-decision", "accept: orchestrator D8")
+        refused = self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "accept: orchestrator D8")
         self.assertNotEqual(0, refused.returncode, refused.stdout)
         self.assertIn("continue:", refused.stdout + refused.stderr)
         self.assertIn("**Result:** FAIL", self.plan.read_text())
 
     def test_approve_passes_after_a_valid_accept(self):
         self.fail_rounds(4)
-        self.assertEqual(0, self.run_step("design-brief", "demo", "--attempt-decision", "accept: orchestrator D8").returncode)
+        self.assertEqual(0, self.run_step("design-brief", "demo", "--self-checked", "--attempt-decision", "accept: orchestrator D8").returncode)
         approve = ("approve", "demo", "--by", "orchestrator", "--source", "mandate D80, decision D8",
                    "--bindings", "worker claude/sonnet/medium")
         # An accepted obligation is met by a named task (run 6.17: deferred items had no owner).

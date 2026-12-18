@@ -59,17 +59,29 @@
       "additionalProperties": false,
       "properties": {
         "phase_boundary": {
-          "description": "status advises a fresh session before a phase that dispatches workers (default 120000)",
+          "description": "the first dispatch refuses here without --past-boundary (default 120000)",
           "type": "integer", "minimum": 20000
         },
         "review_boundary": {
-          "description": "status advises a fresh session before a design or code review round (default 160000)",
+          "description": "design-brief and pre-review refuse here without --past-boundary (default 160000)",
           "type": "integer", "minimum": 20000
         },
         "dispatch_guard": {
           "description": "dispatch and design-brief refuse at this context (default 200000)",
           "type": "integer", "minimum": 20000
         }
+      }
+    },
+    "implementers": {
+      "description": "Plan check: implementers of an interface a task lists must be in some task's Files (off when absent)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declares", "uses", "paths", "glob"],
+      "properties": {
+        "declares": {"description": "Multiline regex whose group 1 is a declared interface or abstract class name", "type": "string"},
+        "uses": {"description": "Regex with {name}: a file that implements or extends that name", "type": "string"},
+        "paths": {"description": "Directories to search", "type": "array", "items": {"type": "string"}, "minItems": 1},
+        "glob": {"description": "File glob such as *.php", "type": "string"}
       }
     }
   },

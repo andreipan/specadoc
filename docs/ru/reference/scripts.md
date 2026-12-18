@@ -1,4 +1,4 @@
-<!-- source-sha256: 44034a0cbca83017aac93b5109713746d6395866aeb0889d7d6f92fd9c080356 -->
+<!-- source-sha256: 7e51da8acdfb9c95516ddae6211d178cdd72a3425f5d2863a6030776411f8891 -->
 # Скрипты
 
 [English](../../en/reference/scripts.md)
@@ -66,6 +66,7 @@
 | [`task_brief.py`](#task_briefpy) | команда | Пишет бриф одной задачи для worker |
 | [`validate_change.py`](#validate_changepy) | команда | Проверяет структуру `spec.md` и `plan.md` |
 | [`design_gate.py`](#design_gatepy) | внутренний модуль | Реестр классов и ревью дизайна |
+| [`implementers.py`](#implementerspy) | внутренний модуль | Проверка плана: реализации интерфейса вне Files |
 | [`host_clock.py`](#host_clockpy) | внутренний модуль | Обнаруживает спящий режим хоста во время ожидания |
 | [`mode_budget.py`](#mode_budgetpy) | внутренний модуль | Лимиты размера текста скилла |
 | [`review_state.py`](#review_statepy) | внутренний модуль | Записывает и закрывает раунды ревью |
@@ -686,6 +687,15 @@ python3 <skill-root>/scripts/validate_change.py --files-hash "<Files: value>"
 `design-resolve`, `approve` и `dispatch`. Модуль хранит счётчик раундов в
 `runs/design-round.json`. Лимит раундов — четыре.
 
+## implementers.py
+
+Внутренний модуль. `validate_change.py --phase plan` использует его, когда в
+`.specadoc.json` задан ключ `implementers`. Для каждого файла из задачи модуль
+находит объявленные в нём интерфейсы и абстрактные классы. Если файл, который
+их реализует или расширяет, не указан в `Files` ни одной задачи, проверка плана
+падает. Задача, в которой эти файлы не меняются, пишет причину в
+`- **Implementers:** <почему>`.
+
 ## host_clock.py
 
 Внутренний модуль. Обнаруживает спящий режим хоста во время ожидания. В macOS
@@ -770,7 +780,11 @@ python3 <orchestrator-root>/scripts/ba_register.py list <file> [--status TEXT]
 добавьте `--controllers`, `--stack` и `--next` для преемника. Для уточнения
 используйте `--short`. Команда `brief <log> <step> <slug> --mandate D1 --source step.md --facts facts.md --report COMMAND`
 печатает JSON. Повторяйте `--decision`, `--contract` и `--dependency` для
-дополнительных входов. Решения получает и подтверждает контроллер через
+дополнительных входов. `brief` отказывает при контексте оркестратора от 150 тыс.
+(`--context-tokens N`, по умолчанию из его транскрипта Claude): сначала передайте
+работу преемнику. Повторяйте `--facts-section ЗАГОЛОВОК`, чтобы контроллер получил
+диапазоны строк только нужных разделов known-facts; конверт отчёта и протокол
+квитанций тоже даются диапазонами строк. Решения получает и подтверждает контроллер через
 coordination_log.py receive и ack.
 
 ## step_events.py
@@ -790,6 +804,7 @@ python3 <orchestrator-root>/scripts/coordination_log.py decision <log> --by {use
 python3 <orchestrator-root>/scripts/coordination_log.py state <log> --file PATH|-
 python3 <orchestrator-root>/scripts/coordination_log.py last <log>
 python3 <orchestrator-root>/scripts/coordination_log.py get <log> D<n>
+python3 <orchestrator-root>/scripts/coordination_log.py decisions <log> [--grep REGEX]
 python3 <orchestrator-root>/scripts/coordination_log.py capsule <log> [--status PATH] [--max-lines N]
 ```
 
@@ -799,6 +814,7 @@ python3 <orchestrator-root>/scripts/coordination_log.py capsule <log> [--status 
 | `state` | Заменяет блок между маркерами текущего состояния. |
 | `last` | Выводит заголовок самого нового решения. |
 | `get` | Выводит одно решение. |
+| `decisions` | Выводит `D<n> \| <author> \| <title>` по строке на решение; `--grep` фильтрует по регулярному выражению. |
 | `capsule` | Выводит памятку роли оркестратора для чтения после компакта: мандат, который его выдал (решение пользователя, где назван мандат, а не принятое по нему), блок текущего состояния, текущее состояние из `status.md` рядом с журналом, заголовки пяти последних решений и неизменные правила; не больше `--max-lines` (60) строк и 4096 байт. |
 
 `--by user` требует `--quote` со словами самого пользователя. Ответ из одного

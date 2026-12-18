@@ -123,7 +123,7 @@ class ApplyReliabilityTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn('handoff', result.stdout.lower())
         self.assertIn('at least 200k', result.stdout)
-        result = self.run_step('dispatch', 'demo', 'T1', '--context-tokens', '160000')
+        result = self.run_step('dispatch', 'demo', 'T1', '--context-tokens', '119000')
         self.assertEqual(0, result.returncode, result.stdout)
 
     def test_capability_application_does_not_break_resumed_dispatch(self):

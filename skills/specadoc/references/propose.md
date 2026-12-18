@@ -33,6 +33,8 @@ Load this reference only for `specadoc propose`.
     - give each task's `Files`/`Derived files` the registration and wiring
       its new code needs (container bindings, providers of contextual
       bindings, mappers, exports), asking the scout to list them;
+    - `Files` holds each implementer of a changed interface, doubles too
+      (else `Implementers: why`);
     - copy each `External verification` command from the project notes or a
       recorded run, never from memory;
     - put the repository's static and style gates for the task's files in
