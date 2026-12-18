@@ -13,7 +13,9 @@ checks it first.
 3. Each negative test cannot pass for the wrong reason: the test's own
    transaction, an earlier throw, fixtures that never reach the path.
 4. Each changed or removed symbol, constraint or signature: every caller, test,
-   test double and fixture is in `Files`, its suite in `Verification`.
+   test double and fixture is in `Files`, its suite in `Verification`, in the
+   same task: callers left red "for a later task" stale an earlier task that
+   verifies the whole module and block its dependents.
 5. Each transaction lists the rows it locks, foreign-key parents too, their
    order against other writers, and what a deadlock or retry returns.
 6. Each step that can throw, reads and prechecks too, has an outcome: code,

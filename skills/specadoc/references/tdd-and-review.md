@@ -202,6 +202,14 @@ Declare completion only when:
   matrix, the per-execution token finals, and the review-round count
   (`measurement.md`).
 
+A task accepted before a stack rebase or plan re-approval fails `accept` and
+the final scope check on the rebased paths. `amend <slug> T<n> --allow <a path
+already in its Files> --controller-path <each rebased path, spec.md> --reason
+'<rebase decision>'` keeps Files and refreshes the frozen approval;
+`--controller-path` alone leaves a settled task's approval as it was. The task
+returns to dispatched: run `accept`, the External verification and
+`external-result` again.
+
 ## Re-review packet
 
 Keep initial design and independent final review. When architecture, public

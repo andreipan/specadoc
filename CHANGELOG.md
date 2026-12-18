@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Design self-check item 4: callers of a changed signature are fixed in the
+  same task. A plan that left callers red "for a later task" made an earlier
+  module-wide task stale and blocked every dependent (church-telegram-bots).
+- `tdd-and-review.md` Completion gate: how to accept again a task that was
+  accepted before a stack rebase or plan re-approval (`amend --allow <path in
+  Files> --controller-path …`, then `accept` and `external-result`); with
+  `--controller-path` alone a settled task keeps its old approval.
+
 - Design review findings carry a `class`. From design round 3 only must-not-ship
   findings (`data`, `money`, `access`, `user-path`, `wrong-result`) hold the
   design: a BLOCKER or IMPORTANT of class `other` becomes a design obligation
