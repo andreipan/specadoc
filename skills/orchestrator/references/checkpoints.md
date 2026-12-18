@@ -174,6 +174,18 @@ Inspect plan/diff revisions and proof before accepting a checkpoint. Do not
 approve dependent implementation just because a producer says it is nearly done.
 Contract readiness needs a named revision and observable compatibility evidence.
 
+An integration or final run with skipped tests is not a PASS. Accept it only after
+the verifier named why each group is skipped and a decision recorded that they may
+stay skipped (`coordination_log.py decision`). 8.3a was accepted as "275 passed,
+24 skipped"; 17 of the skipped tests covered the changed code (a missing
+environment variable), found only in 8.3b.
+
+After each accepted step, replace the current-state block (`coordination_log.py
+state`): the step, its result, what runs now and the next user decision. A
+status question is answered from `coordination_log.py capsule <record>` and the
+decision list from `coordination_log.py decisions <record>`, not from the chat
+(8.3: the user asked for the status about nine times in one day).
+
 If requirements or contracts change, identify all affected controllers, invalidate
 stale readiness, and route changes into their existing lifecycle records. Obtain
 any renewed approvals before dependent implementation. Local executable changes

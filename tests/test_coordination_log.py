@@ -31,6 +31,18 @@ class CoordinationLogTest(unittest.TestCase):
         self.assertRegex(text, r'### D28 — Integration before review \[by user\] \(\d{4}-\d\d-\d\d \d\d:\d\d UTC\)\n'
                                r'- User: «да, интеграция до ревью»\n- User said yes\n- verifier runs it\n$')
 
+    def test_decisions_lists_one_line_each_and_filters(self):
+        self.log.write_text('# Stage 8\n\n### D1 — run 8 mandate [by user] (t)\n- User: «go»\n\n'
+                            '### D2 — 8.3a accepted [by orchestrator] (t)\n- integration PASS\n\n'
+                            '### D3 — legacy entry\n- no author\n')
+        listed = subprocess.run([sys.executable, '-B', str(SCRIPT), 'decisions', str(self.log)],
+                                capture_output=True, text=True)
+        self.assertEqual(['D1 | user | run 8 mandate', 'D2 | orchestrator | 8.3a accepted', 'D3 | ? | legacy entry'],
+                         listed.stdout.splitlines())
+        found = subprocess.run([sys.executable, '-B', str(SCRIPT), 'decisions', str(self.log), '--grep', 'integration'],
+                               capture_output=True, text=True)
+        self.assertEqual(['D2 | orchestrator | 8.3a accepted'], found.stdout.splitlines())
+
     def test_user_decisions_need_the_users_words_and_a_bare_go_its_proposal(self):
         missing = self.run_log('decision', '--by', 'user', '--title', 'Reviewer', text='x')
         self.assertEqual(2, missing.returncode)

@@ -220,6 +220,9 @@ Before a large run and at each step boundary check observed context with
 supply `--controllers`, `--stack` and `--next`, update current state and pass
 only the returned brief and state to the successor per host notes. Include its
 startup in measurements. Keep short clarifications in this session (`--short`).
+`controller.py brief` refuses at 150k (`--context-tokens`, else its own Claude
+transcript): the successor launches the next controller. 8.3: orch-2 noted
+"hand over at ~150k" and launched controllers up to 221k.
 
 For a shared checkout with hc and Claude, use the controller receipt protocol
 in `references/controller-brief.md` for decision delivery. A terminal reporting

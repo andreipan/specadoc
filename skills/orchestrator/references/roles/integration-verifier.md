@@ -20,7 +20,9 @@ Do:
 - map every shared contract field: producer name, consumer or source name,
   type, and presence; report renamed, missing, and extra fields;
 - run the agreed scenario and the named integration suites; record the exact
-  commands, component revisions, and pass/fail counts;
+  commands, component revisions, and pass/fail/skipped counts;
+- for every skipped test or group, name why it skipped (missing environment
+  variable, service, marker) and whether it covers changed code;
 - for each failure, name the owning repository and the smallest evidence that
   locates it (file, line, request/response excerpt, log line);
 - write longer evidence to the coordination directory named in the brief and
@@ -44,6 +46,7 @@ coordination directory.
 
 ## Verdict
 PASS, FAIL, or BLOCKED, with the scenario and component revisions checked.
+A run with skipped tests is FAIL unless the brief lists those skips as allowed.
 
 ## Contract map
 One row per mismatched field: contract, producer field, expected field, source.

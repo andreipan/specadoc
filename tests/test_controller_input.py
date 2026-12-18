@@ -25,6 +25,33 @@ class ControllerInputTest(unittest.TestCase):
             self.assertEqual("successor", result["action"])
             self.assertIn("mandate", result["brief"])
 
+    def test_brief_refuses_past_the_handoff_size(self):
+        import subprocess
+        (self.root/"brief.md").touch()
+        script = Path(__file__).parents[1]/"skills/orchestrator/scripts/controller.py"
+        args = [sys.executable, str(script), "brief", str(self.log), "1.2", "demo", "--mandate", "D1",
+                "--report", "r", "--facts", str(self.log), "--source", str(self.log)]
+        refused = subprocess.run(args + ["--context-tokens", "150000"], capture_output=True, text=True)
+        self.assertEqual(2, refused.returncode)
+        self.assertIn("hand over first", refused.stderr)
+        allowed = subprocess.run(args + ["--context-tokens", "149999"], capture_output=True, text=True)
+        self.assertEqual(0, allowed.returncode, allowed.stderr)
+
+    def test_brief_names_sections_by_line_range(self):
+        (self.root/"brief.md").touch()
+        facts = self.root/"known-facts.md"
+        facts.write_text("# Known facts\n\n## Identity\n- a\n- b\n\n## Audit\n- c\n```\n## not a heading\n```\n"
+                         "### Audit detail\n- d\n## Framework\n- e\n")
+        data = prepare(self.log, "1.2", "demo", "D1", [], [], facts, [], self.log, "report",
+                       ["Audit", "Identity"])
+        self.assertEqual([f"{facts}:7-13", f"{facts}:3-6"], data["known_facts"]["read"])
+        self.assertRegex(data["envelope"], r"controllers\.md:\d+-\d+$")
+        self.assertRegex(data["checkpoints"], r"controller-brief\.md:\d+-\d+$")
+        with self.assertRaises(ValueError):
+            prepare(self.log, "1.2", "demo", "D1", [], [], facts, [], self.log, "report", ["Billing"])
+        whole = prepare(self.log, "1.2", "demo", "D1", [], [], facts, [], self.log, "report")
+        self.assertEqual(str(facts), whole["known_facts"])
+
     def test_step_decisions(self):
         (self.root/"brief.md").touch()
         data = prepare(self.log, "1.2", "demo", "D1", [], ["1.1"], self.log, [], self.log, "report")

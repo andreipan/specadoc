@@ -52,7 +52,9 @@ Rules:
   the envelope for the BA register.
 - The brief names the known facts file (`state.md` → Known facts) on its own
   line. The controller reads it before the spec and the design and returns
-  under `Facts for later steps` only what the file does not hold yet.
+  under `Facts for later steps` only what the file does not hold yet. Name
+  the step's sections with `--facts-section`; the packet then lists line
+  ranges, and the controller reads those ranges only.
 - The plan checkpoint carries the bindings `role_routing.py` resolved; the
   approval message repeats them as `--bindings '<...>'` (4.6: `approve` without
   them was refused once).

@@ -6,6 +6,7 @@
     coordination_log.py state <file> --file <path|->
     coordination_log.py last <file>
     coordination_log.py get <file> D<n>
+    coordination_log.py decisions <file> [--grep <regex>]
     coordination_log.py capsule <file> [--status <status.md>] [--max-lines 60]
 
 `decision` appends `### D<n> — <title> [by <author>] (<UTC time>)` after the
@@ -15,7 +16,9 @@ highest existing D<n>; earlier entries are never rewritten. `--by user` needs
 was logged as a user decision for a third). `--by orchestrator` is a decision
 under the mandate.
 `last` prints the newest decision's header and `get` one entry, so a message to
-a controller cites the number the log assigned (4.1/4.2: D12 sent for D11). `state` replaces only the block
+a controller cites the number the log assigned (4.1/4.2: D12 sent for D11). `decisions` lists one
+line per decision, `D<n> | <author> | <title>`, optionally filtered by a regex over the whole entry
+(8.3: asked to list the decisions again, the main session rebuilt them from the chat three times). `state` replaces only the block
 between the current-state markers, created under the first heading when absent.
 Both refuse oversized text: the log records verdicts and references, not logs.
 `capsule` prints a short role reminder for the orchestrator to re-read after a
@@ -101,6 +104,19 @@ def entries(path: Path) -> list[tuple[str, str]]:
         chunk = chunk[:cut.start() + 4] if cut else chunk
         found.append((f"D{DECISION.match(chunk)[1]}", chunk.rstrip()))
     return found
+
+
+def decision_lines(path: Path, pattern: str | None = None) -> list[str]:
+    """`D<n> | <author> | <title>` for each decision, optionally only entries matching `pattern`."""
+    rows = []
+    for key, text in entries(path):
+        if pattern and not re.search(pattern, text, re.I):
+            continue
+        head = text.splitlines()[0].removeprefix("### ")
+        match = re.match(r"D\d+\s+—\s+(.*?)\s+\[by (\w+)\]", head)
+        title, author = (match[1], match[2]) if match else (re.sub(r"^D\d+\s+—\s+", "", head), "?")
+        rows.append(f"{key} | {author} | {title}")
+    return rows
 
 
 def state(path: Path, body: str) -> None:
@@ -237,7 +253,7 @@ def ack(log, checkpoint, controller, digest):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("decision", "state", "last", "get", "capsule", "receive", "ack"):
+    for name in ("decision", "state", "last", "get", "decisions", "capsule", "receive", "ack"):
         action = actions.add_parser(name)
         action.add_argument("log", type=Path)
         if name in ("receive", "ack"):
@@ -261,6 +277,8 @@ def main() -> int:
             action.add_argument("--confirms", help="With a bare go/ok quote: the single proposal it accepted")
         if name == "get":
             action.add_argument("id", help="Decision id such as D12")
+        if name == "decisions":
+            action.add_argument("--grep", help="Only decisions whose entry matches this regex (case-insensitive)")
     args = parser.parse_args()
     try:
         if args.action == "ack":
@@ -278,6 +296,9 @@ def main() -> int:
                     print("WAITING")
                     return 2
                 time.sleep(min(2, remaining))
+        if args.action == "decisions":
+            print("\n".join(decision_lines(args.log, args.grep)))
+            return 0
         if args.action == "capsule":
             print(capsule(args.log, args.status, args.max_lines), end="")
             return 0

@@ -72,6 +72,10 @@ design round raised again a framework fact that the stage 8 brief already held.
   that the file does not hold yet.
 - Fix a wrong line in place and cite the evidence: the file holds current
   knowledge, not history.
+- Group lines under `## <topic>` sections (a module, the framework, the test
+  database), not under stages. `controller.py brief --facts-section <topic>`
+  gives the controller line ranges of the sections its step needs; 8.3
+  controllers read the whole 22 KB file 19 times.
 - Delete a line once the project's rules file or code standard states it.
 - List the file in `.git/info/exclude` like the record directories.
 - A record whose brief has no `Known facts:` line keeps its `Known states and
